@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-ssr
+*.tsbuildinfo
+src-tauri/target
+src-tauri/gen
+
+# 本地环境与日志
+*.local
+*.log
+.DS_Store
+Thumbs.db

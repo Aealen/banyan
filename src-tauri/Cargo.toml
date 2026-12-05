@@ -1,0 +1,28 @@
+[package]
+name = "banyan"
+version = "0.1.0"
+description = "版衍 · 本地文档工作台"
+authors = ["Banyan"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+# Tauri 2 移动端入口需要 lib 形态；桌面端 main.rs 只做转调。
+name = "banyan_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+walkdir = "2"
+notify = "8"
+sha2 = "0.11"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }

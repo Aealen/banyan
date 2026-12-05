@@ -1,0 +1,246 @@
+/**
+ * 项目层级地图样式。
+ *
+ * 浮在画布视口左下角：毛玻璃面板沿用 :root 的表面/边框/阴影 token，
+ * 不引入第二套配色。窄屏（≤900px）由组件自动折叠成圆形图标。
+ */
+
+.project-map-slot {
+  position: absolute;
+  left: var(--space);
+  bottom: 14px;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+  /* 画布视口是 touch-action: none；这里恢复纵向滚动，长路径可在面板内滑动。 */
+  touch-action: pan-y;
+}
+
+.project-map-slot > * {
+  pointer-events: auto;
+}
+
+/* 折叠后只剩的图标按钮 */
+.project-map-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow: var(--elev-sm);
+  color: var(--accent);
+  transition: background var(--motion) var(--ease),
+    box-shadow var(--motion) var(--ease), transform 80ms var(--ease);
+}
+
+.project-map-toggle:hover {
+  background: var(--surface);
+  color: var(--accent-strong);
+  box-shadow: var(--elev-card);
+}
+
+.project-map-toggle:active {
+  transform: scale(0.96);
+}
+
+.project-map-toggle .ic {
+  width: 19px;
+  height: 19px;
+}
+
+/* 展开面板 */
+.project-map {
+  width: 212px;
+  padding: 9px 9px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--elev-card);
+}
+
+.pm-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 5px 6px;
+}
+
+.pm-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--small);
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.pm-collapse {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--muted);
+  transition: background var(--motion) var(--ease), color var(--motion) var(--ease);
+}
+
+.pm-collapse:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.pm-collapse .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.pm-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(46vh, 360px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.pm-item {
+  margin: 1px 0;
+}
+
+.pm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 7px 3px 4px;
+  border-radius: 7px;
+  text-align: left;
+  color: var(--fg);
+  transition: background var(--motion) var(--ease), color var(--motion) var(--ease);
+}
+
+.pm-row:hover {
+  background: var(--hover);
+}
+
+.pm-row[aria-current="location"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+/* 层深导轨：竖向连接线 + 圆点 */
+.pm-rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  flex: none;
+  width: 12px;
+}
+
+.pm-rail::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--border-strong);
+}
+
+.pm-item:first-child .pm-rail::before {
+  top: 50%;
+}
+
+.pm-item:last-child .pm-rail::before {
+  bottom: 50%;
+}
+
+.pm-dot {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  transition: background var(--motion) var(--ease),
+    border-color var(--motion) var(--ease), box-shadow var(--motion) var(--ease);
+}
+
+.pm-row:hover .pm-dot {
+  border-color: var(--accent);
+}
+
+.pm-row[aria-current="location"] .pm-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 73, 0.14);
+}
+
+.pm-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-count {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-row[aria-current="location"] .pm-count {
+  color: var(--accent);
+}
+
+/* 该层画布上已有卡片 */
+.pm-card {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 73, 0.14);
+}
+
+/* 只给读屏用的层深/状态说明 */
+.pm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 900px) {
+  .project-map-slot {
+    bottom: 12px;
+  }
+
+  .project-map {
+    width: min(212px, calc(100vw - 2 * var(--space)));
+  }
+}

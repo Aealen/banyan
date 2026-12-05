@@ -1,0 +1,1416 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>版衍 · 文档工作台（交互原型）</title>
+<!-- 界面密度与边框层次参考 Linear。 -->
+<style>
+:root {
+  --surface:#fff; --sidebar:#f3f4f1; --canvas:#f7f8f4; --fg:#1f2b25; --muted:#5b675f;
+  --border:#e2e6e0; --border-strong:#cfd6ce; --accent:#256349; --accent-strong:#1b4f39; --accent-soft:#e7f1e9; --hover:#eef1ec;
+  --edge:#b6c5b9; --edge-ref:#8d9a8f; --preview:#ecf0ea;
+  --warm:#765428; --warm-soft:#f8f0dc; --warm-border:#e7d9b8; --danger:#8b382b;
+  --shadow-xs:0 1px 2px rgba(23,36,28,.06);
+  --shadow-sm:0 1px 2px rgba(23,36,28,.04),0 2px 6px rgba(23,36,28,.05);
+  --card-shadow:0 1px 2px rgba(23,36,28,.04),0 4px 10px rgba(23,36,28,.045),0 14px 30px rgba(23,36,28,.055);
+  --card-shadow-hover:0 2px 4px rgba(23,36,28,.05),0 8px 18px rgba(23,36,28,.07),0 22px 44px rgba(23,36,28,.09);
+  --shadow:0 16px 48px rgba(23,36,28,.18);
+  --scrim:rgba(24,36,29,.38); --ring:0 0 0 3px rgba(37,99,73,.16);
+  --font:"Segoe UI Variable","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  --mono:"Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace;
+  --text:13px; --small:12px; --space:24px;
+  --radius-sm:6px; --radius:9px; --radius-lg:12px; --card-radius:16px;
+  --motion:160ms; --ease:cubic-bezier(.2,0,0,1);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;overflow:hidden;background:var(--surface);color:var(--fg);font:var(--text)/1.5 var(--font)}
+h1,h2,h3,p,dl,dd{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+button:disabled{cursor:default;color:var(--muted);opacity:.64}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ic{width:16px;height:16px;flex:none}
+.mono{font-family:var(--mono)}
+
+/* 工作区外框 */
+.demo-bar,.titlebar{display:flex;align-items:center;gap:10px;min-height:40px;flex:none;padding:0 var(--space)}
+.demo-bar{background:linear-gradient(180deg,#24322b,#1c2722);color:#f4f6f3;font-size:var(--small);border-bottom:1px solid rgba(0,0,0,.2)}
+.demo-name{font-weight:650;letter-spacing:.01em;white-space:nowrap}
+.demo-help{color:rgba(255,255,255,.48)}
+.demo-actions{display:flex;margin-left:auto;gap:4px;padding:3px;border-radius:10px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08)}
+.db-btn{color:rgba(255,255,255,.72);border:1px solid transparent;border-radius:7px;padding:3px 10px;font-size:var(--small);white-space:nowrap;transition:background var(--motion) var(--ease),color var(--motion) var(--ease),box-shadow var(--motion) var(--ease)}
+.db-btn:hover{color:#fff;background:rgba(255,255,255,.08)}
+.db-btn[aria-pressed="true"]{color:var(--fg);background:#fff;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.db-btn:focus-visible{outline-color:#fff}
+.titlebar{min-height:56px;border-bottom:1px solid var(--border);position:relative;z-index:8;background:rgba(255,255,255,.86);backdrop-filter:blur(12px) saturate(1.4);-webkit-backdrop-filter:blur(12px) saturate(1.4)}
+.brand{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}
+.brand .ic{color:var(--accent);width:23px;height:23px}
+.brand-en{font:600 11px var(--mono);letter-spacing:.14em;color:var(--muted);margin-top:2px;text-transform:uppercase}
+.project-name{position:absolute;left:50%;transform:translateX(-50%);font-size:var(--text);font-weight:600;text-align:center;padding:4px 10px;border-radius:7px;transition:background var(--motion) var(--ease)}
+.icon-btn{display:grid;place-items:center;height:32px;width:32px;flex:none;border-radius:var(--radius-sm);color:var(--muted);transition:background var(--motion) var(--ease),color var(--motion) var(--ease),transform 80ms var(--ease)}
+.icon-btn:hover{background:var(--hover);color:var(--fg)}
+.icon-btn:active{transform:scale(.94)}
+#btnMenu{display:none}
+#btnDetail{margin-left:auto}
+.app-body{display:flex;flex:1;min-height:0}
+.sidebar,.detail{display:flex;flex-direction:column;flex:none;min-height:0}
+.sidebar{width:232px;background:var(--sidebar);border-right:1px solid var(--border);z-index:6}
+.side-head{padding:15px 16px 12px var(--space)}
+.side-head h2{font-size:var(--small);font-weight:650;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.side-path{margin-top:6px;font-size:var(--small);color:var(--muted);overflow-wrap:anywhere;font-family:var(--mono)}
+#tree{flex:1;overflow:auto;padding:0 12px 14px var(--space)}
+#tree ul{margin:0;padding:0;list-style:none}
+#tree ul ul{padding-left:11px}
+.tree-row{display:flex;align-items:center;gap:2px;margin:2px 0}
+.tree-toggle{display:grid;place-items:center;flex:none;width:24px;height:28px;border-radius:6px;color:var(--muted);transition:background var(--motion) var(--ease),color var(--motion) var(--ease)}
+.tree-toggle .ic{width:12px;height:12px;transition:transform var(--motion) var(--ease)}
+.tree-toggle[aria-expanded="true"] .ic{transform:rotate(90deg)}
+.tree-folder{display:flex;align-items:center;gap:6px;min-width:0;flex:1;min-height:28px;padding:3px 6px;text-align:left;border-radius:7px;font-weight:600;transition:background var(--motion) var(--ease),color var(--motion) var(--ease)}
+.tree-folder .ic{width:15px;height:15px;color:var(--accent)}
+.tree-folder[aria-current="location"]{background:var(--surface);color:var(--accent);box-shadow:var(--shadow-xs)}
+.tree-toggle:hover,.tree-folder:hover{background:var(--surface)}
+.tree-root{margin-bottom:8px}
+.tr{display:flex;align-items:center;gap:7px;text-align:left;width:100%;min-height:31px;padding:5px 7px 5px 18px;border-radius:7px;cursor:grab;transition:background var(--motion) var(--ease),color var(--motion) var(--ease)}
+.tr .ic,.lb .ic{width:14px;height:14px;color:var(--muted)}
+.tr:hover{background:var(--surface)}
+.tr.sel,.file-table tr.sel{background:var(--accent-soft);color:var(--accent)}
+.tn{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.on-board{height:7px;width:7px;border-radius:50%;background:var(--accent);flex:none;box-shadow:0 0 0 3px rgba(37,99,73,.12)}
+.side-status{padding:10px 16px 10px var(--space);border-top:1px solid var(--border);font-size:var(--small);color:var(--muted)}
+
+/* 画布和文件浏览 */
+.center{display:flex;flex:1;min-width:0;flex-direction:column}
+.c-head{padding:14px var(--space);border-bottom:1px solid var(--border)}
+.c-row{display:flex;align-items:flex-end;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.c-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.c-actions .tool-btn{font-size:var(--small)}
+.crumb{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:var(--small);color:var(--muted);margin:0 0 4px}
+.crumb button,.crumb [aria-current]{padding:2px 4px;min-height:24px;border-radius:5px;line-height:20px}
+.crumb > :first-child{padding-left:0}
+.crumb button:hover{background:var(--hover);color:var(--accent)}
+.crumb .ic{width:11px;height:11px}
+.page-title{font-size:22px;line-height:1.25;font-weight:650}
+.page-sub{font-size:var(--text);margin-top:4px;color:var(--muted)}
+.seg{display:flex;gap:2px;background:var(--sidebar);border:1px solid var(--border);border-radius:10px;padding:3px;box-shadow:inset 0 1px 2px rgba(23,36,28,.04)}
+.seg-btn{font-size:var(--small);padding:4px 11px;border-radius:7px;white-space:nowrap;color:var(--muted);transition:background var(--motion) var(--ease),color var(--motion) var(--ease),box-shadow var(--motion) var(--ease)}
+.seg-btn:hover{color:var(--fg)}
+.seg-btn[aria-pressed="true"]{background:var(--surface);color:var(--fg);font-weight:600;box-shadow:0 1px 2px rgba(23,36,28,.08),0 2px 6px rgba(23,36,28,.06)}
+.canvas,.list-wrap{display:flex;flex-direction:column;flex:1;min-height:0}
+body[data-view="list"] .canvas,body[data-view="graph"] .list-wrap{display:none}
+.board-tools{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-height:47px;padding:6px var(--space);border-bottom:1px solid var(--border);flex:none}
+.tool-btn,.action-btn,.link-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:var(--radius-sm);min-height:32px;padding:5px 10px;font-size:var(--text);line-height:1.5;transition:background var(--motion) var(--ease),border-color var(--motion) var(--ease),box-shadow var(--motion) var(--ease),transform 80ms var(--ease)}
+.tool-btn{border:1px solid var(--border);background:var(--surface);white-space:nowrap;box-shadow:var(--shadow-xs)}
+.tool-btn:hover:not(:disabled){border-color:var(--border-strong);background:var(--hover)}
+.tool-btn:active:not(:disabled){transform:translateY(1px)}
+.tool-btn .ic,.action-btn .ic{width:15px;height:15px}
+.primary{color:#fff;background:var(--accent);border-color:var(--accent)}
+.primary:hover:not(:disabled){color:#fff;background:var(--accent-strong);border-color:var(--accent-strong);box-shadow:0 2px 6px rgba(37,99,73,.25)}
+.primary:active:not(:disabled){box-shadow:none}
+.board-tools .board-hint{margin-left:auto;font-size:var(--small);color:var(--muted)}
+#viewport{position:relative;flex:1;min-height:0;overflow:clip;touch-action:none;cursor:grab;background-color:var(--canvas);background-image:radial-gradient(rgba(31,43,37,.055) 1px,transparent 1.3px);background-size:22px 22px}
+#viewport::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 0%,transparent 55%,rgba(31,43,37,.035) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
+#viewport:focus-visible{outline-offset:-2px}
+#viewport.panning{cursor:grabbing;user-select:none}
+#viewport.receiving{box-shadow:inset 0 0 0 2px var(--accent);background-color:var(--accent-soft)}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+/* 文件夹层级切换：有方向的镜头过渡（围绕指针位置缩放） */
+#viewport{view-transition-name:board}
+::view-transition-group(board){animation-duration:360ms;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+::view-transition-old(board),::view-transition-new(board){transform-origin:var(--vt-x,50%) var(--vt-y,50%);animation-duration:360ms;animation-timing-function:cubic-bezier(.22,1,.36,1);animation-fill-mode:both}
+html[data-nav="in"]::view-transition-old(board){animation-name:board-old-in;animation-duration:280ms}
+html[data-nav="in"]::view-transition-new(board){animation-name:board-new-in;animation-delay:60ms}
+html[data-nav="out"]::view-transition-old(board){animation-name:board-old-out;animation-duration:280ms}
+html[data-nav="out"]::view-transition-new(board){animation-name:board-new-out;animation-delay:60ms}
+@keyframes board-old-in{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.03)}}
+@keyframes board-new-in{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:scale(1)}}
+@keyframes board-old-out{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(.97)}}
+@keyframes board-new-out{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:scale(1)}}
+#edges,#nodes,#folderTiles{position:absolute;inset:0;pointer-events:none}
+#edges{width:100%;height:100%;overflow:visible}
+/* 卡片表面与聚光（react-bits SpotlightCard 的 CSS 版） */
+.node,.folder-card{position:absolute;pointer-events:auto;isolation:isolate}
+.node::after,.folder-card::after{content:'';position:absolute;inset:0;border-radius:inherit;z-index:-1;opacity:0;pointer-events:none;background:radial-gradient(180px circle at var(--mx,50%) var(--my,50%),rgba(37,99,73,.09),transparent 62%);transition:opacity 220ms var(--ease)}
+.node:hover::after,.folder-card:hover::after{opacity:1}
+.folder-card{width:194px;min-height:96px;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:7px;text-align:left;padding:12px;border:1px solid var(--border);border-radius:var(--card-radius);background:var(--surface);box-shadow:var(--card-shadow);transition:border-color var(--motion) var(--ease),box-shadow var(--motion) var(--ease),transform var(--motion) var(--ease)}
+.folder-card:hover{border-color:var(--border-strong);box-shadow:var(--card-shadow-hover);transform:translateY(-1px)}
+.folder-card.moving{z-index:3;cursor:grabbing;box-shadow:var(--shadow);transition:none;transform:none}
+.folder-card.return-point{border-color:var(--accent);background:linear-gradient(180deg,#fff,var(--accent-soft));box-shadow:0 0 0 3px rgba(37,99,73,.12),var(--card-shadow)}
+.folder-head,.folder-foot{display:flex;gap:8px;align-items:center}
+.folder-head{font-size:var(--text);font-weight:650;letter-spacing:-.01em}
+.folder-head .tn{color:var(--fg)}
+.folder-icon{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;background:linear-gradient(160deg,#f0f6f1,#dcebe0);color:var(--accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 1px 2px rgba(23,36,28,.06)}
+.folder-preview{display:flex;align-items:flex-end;gap:4px;height:22px;padding-left:2px}
+.folder-preview .paper{width:15px;height:20px;border-radius:3px 3px 2px 2px;background:var(--surface);border:1px solid var(--border);box-shadow:inset 0 -3px 0 rgba(37,99,73,.12);position:relative}
+.folder-preview .paper::before{content:'';position:absolute;left:3px;right:3px;top:4px;height:2px;border-radius:1px;background:var(--border)}
+.folder-preview .paper::after{content:'';position:absolute;left:3px;right:6px;top:8px;height:2px;border-radius:1px;background:var(--border)}
+.folder-preview .more{display:grid;place-items:center;height:20px;min-width:26px;padding:0 5px;border-radius:3px;font:600 10px var(--mono);color:var(--muted);background:var(--hover)}
+.folder-preview .empty{font-size:var(--small);color:var(--muted);line-height:22px}
+.folder-foot{justify-content:space-between;color:var(--muted);font-size:var(--small);min-height:20px}
+.folder-foot .ic{width:13px;height:13px;color:var(--accent);transition:transform var(--motion) var(--ease)}
+.folder-card:hover .folder-foot .ic{transform:translateX(2px)}
+.board-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px var(--space);border-top:1px solid var(--border);flex:none}
+.zoom-tools{display:flex;align-items:center;gap:2px;flex:none;border:1px solid var(--border);border-radius:999px;background:rgba(255,255,255,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow-sm);padding:2px}
+.zoom-tools .icon-btn{width:28px;height:28px;border-radius:999px}
+.zoom-tools .icon-btn .ic{width:14px;height:14px}
+.zoom-level{min-height:28px;min-width:52px;padding:0 5px;border-radius:999px;font-size:var(--small);font-variant-numeric:tabular-nums;transition:background var(--motion) var(--ease)}
+.zoom-level:hover{background:var(--hover)}
+.ep{fill:none;stroke:var(--edge);stroke-width:2.5;stroke-linecap:round}
+.ep.hot{stroke:var(--accent)}
+.ep.fork{stroke:var(--warm);stroke-opacity:.55}
+.ep.fork.hot{stroke-opacity:1}
+.ep.reference{stroke:var(--edge-ref);stroke-width:1.6;stroke-dasharray:4 6}
+.node,.folder-card{transition:border-color var(--motion) var(--ease),box-shadow var(--motion) var(--ease),transform var(--motion) var(--ease)}
+.node{position:absolute;pointer-events:auto;display:block;text-align:left;touch-action:none;user-select:none;cursor:grab;border:1px solid var(--border);border-radius:var(--card-radius);background:var(--surface);box-shadow:var(--card-shadow)}
+.node:hover{border-color:var(--border-strong);box-shadow:var(--card-shadow-hover);transform:translateY(-1px)}
+.node.sel{z-index:2;border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,73,.14),var(--card-shadow-hover)}
+.node.moving{z-index:3;cursor:grabbing;box-shadow:var(--shadow);transition:none;transform:none}
+.nv{width:194px;padding:5px}
+.doc-preview{position:relative;display:block;height:64px;overflow:hidden;border-radius:9px 9px 5px 5px;background:linear-gradient(165deg,#f4f7f2,#e9eee7);padding-top:12px}
+.doc-preview::before{content:'';position:absolute;inset:0;background-image:radial-gradient(rgba(31,43,37,.05) 1px,transparent 1.1px);background-size:11px 11px;opacity:.7}
+.doc-sheet{position:relative;display:block;width:112px;margin:auto;padding:8px 9px;min-height:62px;border:1px solid var(--border);border-radius:4px;color:var(--muted);background:var(--surface);font-size:var(--small);transform:rotate(-3deg);box-shadow:5px 5px 0 rgba(255,255,255,.9),0 2px 6px rgba(23,36,28,.08)}
+.doc-sheet::after{content:'';position:absolute;inset:3px -3px -3px 3px;border-radius:4px;border:1px solid var(--border);background:rgba(255,255,255,.6);z-index:-1}
+.doc-sheet strong{display:block;color:var(--fg);font-size:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.doc-kind{position:absolute;left:8px;top:8px;display:grid;place-items:center;width:23px;height:25px;border-radius:6px;background:rgba(255,255,255,.92);color:var(--accent);box-shadow:var(--shadow-xs);z-index:1}
+.doc-kind .ic{width:14px;height:14px}
+.doc-status{position:absolute;right:7px;top:7px;display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:12px;background:rgba(255,255,255,.94);color:var(--accent);font-size:var(--small);font-weight:600;box-shadow:var(--shadow-xs);z-index:1}
+.doc-body{display:block;padding:10px 9px 6px}
+.nj{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:16px;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
+.ns{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--muted);min-height:36px;margin-top:3px;line-height:1.5;font-size:var(--small)}
+.nf{display:flex;gap:5px;align-items:center;justify-content:space-between;padding-top:7px;margin-top:7px;border-top:1px solid var(--border);font-size:var(--small);color:var(--muted)}
+.nf .tn{color:var(--accent);font-weight:600}
+.nf time{white-space:nowrap}
+.branch .doc-preview{background:linear-gradient(165deg,#faf5e8,#f3ead1)}
+.branch .nf .tn{color:var(--warm)}
+.branch .doc-kind{color:var(--warm)}
+.nr{width:234px;min-height:59px;padding:10px;display:flex;align-items:center;gap:9px}
+.ref-kind{width:31px;height:33px;border-radius:8px;background:linear-gradient(160deg,#f0f6f1,#dcebe0);color:var(--accent);display:grid;place-items:center;flex:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}
+.ref-kind.pdf{background:linear-gradient(160deg,#faf5e8,#f3e7cb);color:var(--warm)}
+.ref-text{min-width:0}
+.rn{display:block;overflow-wrap:anywhere;font-weight:600;letter-spacing:-.01em}
+.rm{display:block;color:var(--muted);font-size:var(--small)}
+.note-card{width:210px;min-height:108px;border-color:var(--warm-border);background:linear-gradient(170deg,#fbf5e7,#f7efda);padding:12px 13px;white-space:normal;box-shadow:var(--card-shadow)}
+.note-label{display:flex;align-items:center;gap:7px;color:var(--warm);font-size:var(--small);font-weight:650;margin-bottom:6px}
+.note-text{display:block;overflow-wrap:anywhere;white-space:pre-wrap}
+.board-empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:18px;pointer-events:none}
+.board-empty > div{max-width:300px;padding:28px;border-radius:20px;background:rgba(255,255,255,.6);border:1px solid var(--border);box-shadow:var(--card-shadow)}
+.board-empty .ic{color:var(--accent);width:28px;height:28px;margin-bottom:7px}
+.board-empty h2{font-size:16px;font-weight:650;margin-bottom:4px}
+.board-empty p{color:var(--muted)}
+.board-status{min-width:0;color:var(--muted);font-size:var(--small);overflow-wrap:anywhere}
+.list-wrap{overflow:auto;display:block}
+.list-empty{padding:16px var(--space);color:var(--muted)}
+.file-table{width:100%;border-collapse:collapse}
+.file-table th,.file-table td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--border)}
+.file-table th{position:sticky;top:0;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:var(--small);font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;z-index:1}
+.file-table tbody tr{transition:background var(--motion) var(--ease)}
+.file-table tbody tr:hover{background:var(--hover)}
+.file-table tbody tr.sel{background:var(--accent-soft)}
+.lb{display:flex;align-items:center;text-align:left;gap:8px;min-height:26px;padding:2px 0;overflow-wrap:anywhere;border-radius:var(--radius-sm)}
+.date-cell{white-space:nowrap;font-size:var(--small);color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* 选中内容与操作 */
+.detail{width:280px;border-left:1px solid var(--border);background:var(--surface);z-index:5}
+body:not(.detail-open) .detail{display:none}
+.dt-head{padding:12px 16px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.dt-head h2{font-size:var(--text);font-weight:650;letter-spacing:-.01em}
+#detailBody{flex:1;overflow:auto;padding:15px var(--space) 22px 16px}
+.d-top{display:flex;gap:9px;align-items:flex-start}
+.d-top .ref-kind{margin-top:2px}
+.d-title{font-size:16px;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
+.d-filename{font-size:var(--small);color:var(--muted);overflow-wrap:anywhere}
+.d-chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.chip{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:12px;font-size:var(--small);padding:1px 8px;color:var(--muted);background:var(--surface);box-shadow:var(--shadow-xs)}
+.chip.active{background:var(--accent-soft);border-color:rgba(37,99,73,.2);color:var(--accent);font-weight:600}
+#detailBody section{margin-top:16px}
+#detailBody h3{font-size:var(--small);font-weight:650;color:var(--muted);letter-spacing:.02em;margin-bottom:7px;text-transform:uppercase}
+.d-note,.d-empty{font-size:var(--text);color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.d-note{white-space:pre-wrap}
+.d-actions{display:flex;flex-wrap:wrap;gap:6px}
+.action-btn{border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow-xs)}
+.action-btn.primary{border-color:var(--accent);background:var(--accent);color:#fff;box-shadow:0 1px 3px rgba(37,99,73,.25)}
+.action-btn.primary:hover{background:var(--accent-strong);border-color:var(--accent-strong)}
+.action-btn:hover:not(.primary){background:var(--hover);border-color:var(--border-strong)}
+.action-btn:active:not(:disabled){transform:translateY(1px)}
+.link-btn{justify-content:flex-start;text-align:left;font-size:var(--small);min-height:27px;overflow-wrap:anywhere;border-radius:var(--radius-sm)}
+.link-btn:hover{background:var(--hover);color:var(--fg)}
+.history-section{border-top:1px solid var(--border);padding-top:12px}
+.history-list{list-style:none;margin:4px 0 0;padding:0}
+.history-list .link-btn{display:flex;width:100%;justify-content:space-between}
+.history-list .sel{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.history-list .version-no{color:var(--muted);white-space:nowrap}
+.source-text{font-size:var(--small);color:var(--muted);line-height:1.6}
+.source-text .link-btn{display:inline;min-height:0;padding:1px 3px;text-decoration:underline;text-underline-offset:3px;color:var(--accent)}
+.dm div{display:flex;gap:8px;padding:3px 0;font-size:var(--small)}
+.dm dt{width:55px;flex:none;color:var(--muted)}
+.dm dd{min-width:0;overflow-wrap:anywhere}
+.canvas-action{margin-top:15px;display:flex;gap:5px;flex-wrap:wrap}
+.scrim{display:none;position:fixed;inset:96px 0 0;background:var(--scrim);z-index:4;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+
+/* 原型操作表单 */
+.dialog{width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:20px 22px;border:1px solid var(--border);border-radius:20px;color:var(--fg);background:var(--surface);box-shadow:0 24px 64px rgba(23,36,28,.22),0 2px 8px rgba(23,36,28,.08)}
+.dialog::backdrop{background:var(--scrim);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.dialog h2{font-size:19px;font-weight:650;letter-spacing:-.01em}
+.dialog p{margin:7px 0;color:var(--muted);line-height:1.6}
+.dialog label{display:block;margin:10px 0 4px;font-size:var(--text);font-weight:600}
+.dialog input,.dialog select,.dialog textarea{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);min-height:38px;transition:border-color var(--motion) var(--ease),box-shadow var(--motion) var(--ease)}
+.dialog input:focus,.dialog select:focus,.dialog textarea:focus{outline:none;border-color:var(--accent);box-shadow:var(--ring)}
+.dialog textarea{min-height:76px;resize:vertical}
+.dialog .source-box{margin:10px 0;background:var(--preview);border-radius:var(--radius-sm);padding:9px 11px;overflow-wrap:anywhere;border:1px solid var(--border)}
+.dialog .form-error{color:var(--danger);font-size:var(--small)}
+.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+
+@media(max-width:1200px){
+  .detail{position:fixed;top:96px;right:0;bottom:0;width:min(320px,86vw);box-shadow:var(--shadow)}
+  body.detail-open .scrim{display:block}
+}
+@media(max-width:900px){
+  #btnMenu{display:grid}
+  .sidebar{position:fixed;top:96px;left:0;bottom:0;box-shadow:var(--shadow);display:none}
+  body.side-open .sidebar,body.side-open .scrim{display:flex}
+  .project-name{position:static;transform:none;flex:1;min-width:0}
+  .brand-en{display:none}
+}
+@media(max-width:640px){
+  :root{--space:16px}
+  .demo-help,.board-hint{display:none}
+  .demo-bar,.titlebar{gap:6px}
+  .titlebar .brand{font-size:var(--text);gap:4px}
+  .c-head{padding:9px var(--space)}
+  .page-title{font-size:18px}
+  .page-sub{font-size:var(--small)}
+  .file-table th:nth-child(2),.file-table td:nth-child(2),.file-table th:nth-child(4),.file-table td:nth-child(4){display:none}
+  .file-table th:first-child,.file-table td:first-child{padding-left:var(--space)}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+</style>
+</head>
+<body data-mode="organized" data-view="graph">
+<header class="demo-bar" role="region" aria-label="原型演示状态">
+  <span class="demo-name">版衍 · 交互原型</span><span class="demo-help">示例数据 · 刷新后恢复</span>
+  <div class="demo-actions" role="group" aria-label="选择示例工作区状态">
+    <button id="btnIntake" class="db-btn" aria-pressed="false">初次接入</button>
+    <button id="btnOrg" class="db-btn" aria-pressed="true">整理之后</button>
+  </div>
+</header>
+<header class="titlebar">
+  <button class="icon-btn" id="btnMenu" aria-label="工作区文件夹" aria-controls="sidebar" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <div class="brand"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 20.5V13c0-3.4-4.6-3.3-5.6-6.6M12 13c0-3.4 4.6-3.3 5.6-6.6"/><circle cx="6" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="21.5" r="1.6" fill="currentColor" stroke="none"/></svg><span>版衍</span><span class="brand-en">BANYAN</span></div>
+  <span class="project-name">南溪片区更新项目</span>
+  <button class="icon-btn" id="btnDetail" aria-label="查看详情" aria-controls="detail" aria-expanded="true"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M14.5 5v14"/></svg></button>
+</header>
+<div class="app-body">
+  <nav class="sidebar" id="sidebar" aria-label="工作区文件夹">
+    <div class="side-head"><h2>工作区文件夹</h2><p class="side-path" title="D:/项目/南溪片区更新">D:/项目/南溪片区更新</p></div>
+    <div id="tree"></div>
+    <div class="side-status" id="sideStatus"></div>
+  </nav>
+  <main class="center">
+    <div class="c-head"><nav class="crumb" id="crumb" aria-label="目录路径"></nav><div class="c-row">
+      <div><h1 class="page-title" id="pageTitle" tabindex="-1">02 业务方案</h1><p class="page-sub" id="pageSub"></p></div>
+      <div class="c-actions"><button type="button" class="tool-btn" id="btnUp">上一级</button>
+        <div class="seg" role="group" aria-label="工作区视图"><button class="seg-btn" id="segG" aria-pressed="true">项目画布</button><button class="seg-btn" id="segL" aria-pressed="false">文件列表</button></div>
+      </div>
+    </div></div>
+    <section class="canvas" aria-label="文件夹画布" data-od-id="canvas">
+      <div class="board-tools" role="group" aria-label="画布操作">
+        <button id="btnPlace" class="tool-btn primary">放入文件</button>
+        <button id="btnNote" class="tool-btn">添加便签</button>
+        <button id="btnUndo" class="tool-btn" disabled>撤销</button>
+        <span class="board-hint" id="zoomHint">缩小返回上一级，指向文件夹放大进入</span>
+      </div>
+      <div id="viewport" tabindex="0" aria-label="文件夹画布" aria-describedby="zoomHint">
+        <div id="world"><svg id="edges" aria-hidden="true"></svg><div id="folderTiles"></div><div id="nodes"></div></div>
+        <div class="board-empty" id="boardEmpty" hidden><div><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 12h8m-4-4v8"/></svg><h2>这张画布暂时是空的</h2><p>拖入文件或点击「放入文件」，即可添加引用。</p></div></div>
+      </div>
+      <div class="board-foot">
+        <p class="board-status" id="boardStatus" role="status" aria-live="polite"></p>
+        <div class="zoom-tools" role="group" aria-label="画布缩放">
+          <button class="icon-btn" id="zoomOut" type="button" aria-label="缩小画布" title="缩小画布"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <button class="zoom-level" id="zoomFit" type="button" title="适应内容" aria-label="适应内容，当前缩放 100%">100%</button>
+          <button class="icon-btn" id="zoomIn" type="button" aria-label="放大画布" title="放大画布"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-7-7v14"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <section class="list-wrap" aria-label="当前目录内容" data-od-id="files">
+      <table class="file-table"><caption class="sr-only">当前目录的子文件夹和文件</caption><thead><tr><th scope="col">名称</th><th scope="col">内容／大小</th><th scope="col">类型</th><th scope="col">修改时间</th></tr></thead><tbody id="listBody"></tbody></table>
+      <p class="list-empty" id="emptyList" hidden>这个文件夹是空的。</p>
+    </section>
+  </main>
+  <aside class="detail" id="detail" aria-label="选中项详情"><div class="dt-head"><h2 id="detailTitle" tabindex="-1">文件详情</h2></div><div id="detailBody"></div></aside>
+</div>
+<button class="scrim" id="scrim" aria-label="关闭侧栏" tabindex="-1"></button>
+<dialog class="dialog" id="actionDialog" aria-labelledby="dialogTitle"><form id="actionForm">
+  <h2 id="dialogTitle"></h2><div id="dialogBody"></div>
+  <p id="formError" class="form-error" role="alert" hidden></p>
+  <div class="dialog-actions"><button type="button" class="action-btn" id="cancelDialog">取消</button><button type="submit" class="action-btn primary" id="submitDialog">确认</button></div>
+</form></dialog>
+<noscript><p>启用 JavaScript 即可试用版衍交互原型。</p></noscript>
+<script>
+(() => {
+'use strict';
+
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, char => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[char]);
+const viewport = $('#viewport');
+const world = $('#world');
+const dialog = $('#actionDialog');
+const form = $('#actionForm');
+const folders = {
+  root:{name:'项目根目录',parent:null},
+  research:{name:'01 项目资料',parent:'root'},
+  plans:{name:'02 业务方案',parent:'root'},
+  costs:{name:'03 测算资料',parent:'root'},
+  delivery:{name:'04 交付成果',parent:'root'},
+  reviews:{name:'评审资料',parent:'plans'},
+  submissions:{name:'报批材料',parent:'plans'},
+  feedback:{name:'意见汇总',parent:'reviews'}
+};
+const childrenOf = id => Object.keys(folders).filter(child => folders[child].parent===id);
+const folderTrail = id => {
+  const trail = [];
+  for (let next=id; next; next=folders[next].parent) trail.unshift(next);
+  return trail;
+};
+const folderPath = id => folderTrail(id).slice(1).map(part=>folders[part].name).join(' / ') || folders.root.name;
+const originals = [
+  {id:'f1', dir:'research', name:'需求调研纪要.pdf', type:'pdf', size:'1.2 MB', modified:'2026-11-05 14:20'},
+  {id:'f2', dir:'research', name:'现状调查.xlsx', type:'xlsx', size:'3.8 MB', modified:'2026-10-28 09:12'},
+  {id:'f3', dir:'plans', name:'业务方案_初稿.docx', type:'docx', size:'824 KB', modified:'2026-11-06 18:40'},
+  {id:'f4', dir:'plans', name:'业务方案_内审修订.docx', type:'docx', size:'861 KB', modified:'2026-11-12 15:32'},
+  {id:'f5', dir:'plans', name:'业务方案_评审修订.docx', type:'docx', size:'890 KB', modified:'2026-11-19 11:05'},
+  {id:'f6', dir:'plans', name:'业务方案_定稿.docx', type:'docx', size:'905 KB', modified:'2026-11-26 16:48'},
+  {id:'f7', dir:'plans', name:'业务方案_备选方案B.docx', type:'docx', size:'795 KB', modified:'2026-11-18 10:22'},
+  {id:'f8', dir:'costs', name:'成本测算.xlsx', type:'xlsx', size:'2.1 MB', modified:'2026-11-16 14:00'},
+  {id:'f9', dir:'delivery', name:'报审说明.pdf', type:'pdf', size:'1.6 MB', modified:'2026-11-27 09:30'},
+  {id:'f10', dir:'root', name:'项目说明.docx', type:'docx', size:'132 KB', modified:'2026-11-03 09:00'},
+  {id:'f11', dir:'root', name:'项目进度表.xlsx', type:'xlsx', size:'94 KB', modified:'2026-11-21 10:30'},
+  {id:'f12', dir:'reviews', name:'评审会议纪要.pdf', type:'pdf', size:'758 KB', modified:'2026-11-18 16:40'},
+  {id:'f13', dir:'feedback', name:'评审意见处理表.xlsx', type:'xlsx', size:'286 KB', modified:'2026-11-20 11:00'},
+  {id:'f14', dir:'submissions', name:'报批材料清单.xlsx', type:'xlsx', size:'158 KB', modified:'2026-11-27 14:00'}
+];
+const typeNames = { docx:'Word', xlsx:'Excel', pdf:'PDF' };
+const folderPoint = index => ({x:26+222*(index%4),y:26+118*Math.floor(index/4)});
+
+function makeSample(organized) {
+  const boards = Object.fromEntries(Object.keys(folders).map(dir=>{
+    const firstRowY = 26+118*Math.ceil(childrenOf(dir).length/4);
+    const entries = originals.filter(file=>file.dir===dir).map((file,index)=>[
+      file.id,{x:26+253*(index%3),y:firstRowY+89*Math.floor(index/3)}
+    ]);
+    return [dir,Object.fromEntries(entries)];
+  }));
+  const folderBoards = Object.fromEntries(Object.keys(folders).map(dir=>[
+    dir,
+    Object.fromEntries(childrenOf(dir).map((child,index)=>[child,folderPoint(index)]))
+  ]));
+  const data = { files:structuredClone(originals), boards, folderBoards, versions:{}, routes:{}, notes:{}, marks:{}, adopted:{}, references:[] };
+  if (organized) {
+    boards.plans = {
+      f3:{x:26,y:146}, f4:{x:248,y:158}, f5:{x:470,y:146}, f6:{x:692,y:158},
+      f7:{x:326,y:396}, f1:{x:31,y:390}, f8:{x:62,y:479}, 'note-demo':{x:592,y:382}
+    };
+    Object.assign(data, {
+      versions:{
+        f3:{route:'main',number:1,source:null,title:'初稿',summary:'梳理调研结果，形成方案框架。'},
+        f4:{route:'main',number:2,source:'f3',title:'内审修订',summary:'补充实施边界，明确责任分工。'},
+        f5:{route:'main',number:3,source:'f4',title:'评审修订',summary:'吸收评审意见，完善资金安排。'},
+        f6:{route:'main',number:4,source:'f5',title:'定稿',summary:'确定实施时序，统一测算口径。'},
+        f7:{route:'phased',number:1,source:'f4',title:'分期实施备选',summary:'保留分期实施思路，供下一轮比选。'}
+      },
+      routes:{main:{name:'主方案',family:'f3'},phased:{name:'分期实施方案',family:'f3',fork:true}},
+      notes:{'note-demo':{text:'下次评审前，和交通组确认分期出入口。',target:'f7',dir:'plans'}},
+      marks:{f5:'已评审'}, adopted:{f3:'f6'},
+      references:[{from:'f1',to:'f4'},{from:'f8',to:'f5'}]
+    });
+  }
+  return {
+    data, folder:organized?'plans':'root', selected:organized?'f6':null,
+    selections:{}, cameras:{}, expanded:new Set(organized?['root','plans']:['root']), returnFolder:null,
+    undo:[], view:organized?'graph':'list', status:'拖动画布空白处可平移。文件卡片保留原文件位置。'
+  };
+}
+
+const samples = { organized:makeSample(true), intake:makeSample(false) };
+let mode = 'organized';
+let serial = 0;
+const sample = () => samples[mode];
+const data = () => sample().data;
+const currentFolder = () => sample().folder;
+const board = (dir=currentFolder()) => data().boards[dir];
+const folderBoard = (dir=currentFolder()) => data().folderBoards[dir];
+const fileFor = id => data().files.find(file => file.id === id);
+const filesOf = dir => data().files.filter(file => file.dir===dir);
+const folderSummary = dir => `${childrenOf(dir).length} 个文件夹 · ${filesOf(dir).length} 个文件`;
+const versionFor = id => data().versions[id];
+const routeFor = id => data().routes[versionFor(id)?.route];
+const adopted = id => Boolean(routeFor(id) && data().adopted[routeFor(id).family] === id);
+const fileStem = file => file.name.slice(0,-file.type.length-1);
+const nameFor = id => versionFor(id)?.title ?? fileFor(id)?.name ?? '便签';
+const edition = id => `第 ${versionFor(id).number} 版`;
+const routeLabel = id => `${routeFor(id).name} · ${edition(id)}`;
+const dateLabel = stamp => `${Number(stamp.slice(5,7))}月${Number(stamp.slice(8,10))}日`;
+const nextId = kind => `${kind}-${++serial}`;
+const pathFor = file => ['D:/项目/南溪片区更新',...folderTrail(file.dir).slice(1).map(dir=>folders[dir].name),file.name].join('/');
+const routeVersions = route => Object.keys(data().versions)
+  .filter(id => versionFor(id).route === route)
+  .sort((a,b) => versionFor(a).number-versionFor(b).number);
+const latestVersion = id => routeVersions(versionFor(id)?.route).at(-1);
+const hasCard = id => Object.hasOwn(board(),id);
+
+function icon(kind) {
+  const drawing = {
+    page:'<path d="M6.5 3.5h8l4 4v13h-12zM14.5 3.5v4h4M9.5 12h5.5m-5.5 3.5H15"/>',
+    sheet:'<path d="M6.5 3.5h8l4 4v13h-12zM14.5 3.5v4h4M9.5 12h6v5h-6zm0 2.5h6m-3-2.5v5"/>',
+    note:'<path d="M5 4h14v11l-5 5H5zM14 20v-5h5M8 8h8m-8 4h5"/>',
+    folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    chevron:'<path d="m9 6 6 6-6 6"/>'
+  }[kind];
+  return `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${drawing}</svg>`;
+}
+const fileIcon = file => icon(file.type === 'xlsx'?'sheet':'page');
+const refIcon = file => `<span class="ref-kind ${file.type}">${fileIcon(file)}</span>`;
+const action = (key,label,extra='') => `<button type="button" class="action-btn ${extra}" data-action="${key}">${label}</button>`;
+const fileLink = (id,label) => `<button type="button" class="link-btn" data-pick="${id}">${escapeHtml(label)}</button>`;
+
+function renderTree() {
+  const tree = $('#tree');
+  const scroll = tree.scrollTop;
+  function folderRow(dir) {
+    const {name} = folders[dir];
+    const children = childrenOf(dir);
+    const files = filesOf(dir);
+    const open = sample().expanded.has(dir);
+    const toggle = children.length || files.length ? `<button type="button" class="tree-toggle" data-toggle="${dir}"
+      aria-controls="tree-${dir}" aria-expanded="${open}" aria-label="${open?'收起':'展开'}${name}">${icon('chevron')}</button>` : '';
+    const fileRows = files.map(file => `
+      <li><button type="button" class="tr" draggable="true" data-file="${file.id}" title="${escapeHtml(file.name)}${hasCard(file.id)?' · 已在当前画布':''}">
+        ${fileIcon(file)}<span class="tn">${escapeHtml(file.name)}</span>${hasCard(file.id)?'<span class="on-board" aria-label="已在当前画布" role="img"></span>':''}
+      </button></li>`).join('');
+    return `<li><div class="tree-row">${toggle}<button type="button" class="tree-folder" data-folder="${dir}" title="${name}"
+      ${dir===currentFolder()?'aria-current="location"':''}>${icon('folder')}<span class="tn">${name}</span></button></div>
+      <ul id="tree-${dir}" ${open?'':'hidden'}>${children.map(folderRow).join('')}${fileRows}</ul></li>`;
+  }
+  tree.innerHTML = `<ul class="tree-root">${folderRow('root')}</ul>`;
+  tree.scrollTop = scroll;
+  $('#sideStatus').textContent = `${data().files.length} 个文件 · ${Object.keys(folders).length-1} 个文件夹`;
+}
+
+function renderFiles() {
+  renderTree();
+  const dir = currentFolder();
+  const subfolders = childrenOf(dir);
+  const files = filesOf(dir);
+  const folderRows = subfolders.map(child=>`<tr><td><button type="button" class="lb" data-folder="${child}">
+    ${icon('folder')}${folders[child].name}</button></td><td>${folderSummary(child)}</td><td>文件夹</td><td class="date-cell">—</td></tr>`);
+  const fileRows = files.map(file=>`<tr data-file="${file.id}"><td><button type="button" class="lb" data-file="${file.id}">
+    ${fileIcon(file)}${escapeHtml(file.name)}</button></td><td>${file.size||'—'}</td><td>${typeNames[file.type]}</td><td class="date-cell">${file.modified}</td></tr>`);
+  $('#listBody').innerHTML = folderRows.concat(fileRows).join('');
+  $('#emptyList').hidden = subfolders.length+files.length>0;
+}
+
+function renderFolderTiles() {
+  const children = childrenOf(currentFolder());
+  $('#folderTiles').innerHTML = children.map((id,index)=>{
+    const {x,y} = folderBoard()[id] || folderPoint(index);
+    const returning = id===sample().returnFolder;
+    const files = filesOf(id);
+    const preview = files.length
+      ? `<span class="folder-preview" aria-hidden="true">${files.slice(0,3).map(()=>'<span class="paper"></span>').join('')}${files.length>3?`<span class="more">+${files.length-3}</span>`:''}</span>`
+      : '<span class="folder-preview"><span class="empty">空文件夹</span></span>';
+    return `<button type="button" class="folder-card${returning?' return-point':''}" data-folder="${id}" style="left:${x}px;top:${y}px"
+      title="进入${folders[id].name}，也可指向文件夹向上滚动" ${returning?'aria-description="刚离开的文件夹"':''}>
+      <span class="folder-head"><span class="folder-icon">${icon('folder')}</span><span class="tn" title="${folders[id].name}">${folders[id].name}</span></span>
+      ${preview}
+      <span class="folder-foot"><span>${folderSummary(id)}</span>${icon('chevron')}</span>
+    </button>`;
+  }).join('');
+}
+
+function renderCards() {
+  const cards = Object.entries(board());
+  $('#nodes').innerHTML = cards.map(([id, point]) => {
+    const file = fileFor(id);
+    const version = versionFor(id);
+    const note = data().notes[id];
+    const mark = data().marks[id];
+    const base = `type="button" data-id="${id}" aria-pressed="false" style="left:${point.x}px;top:${point.y}px"`;
+    if (note) return `<button ${base} class="node note-card" aria-label="便签：${escapeHtml(note.text)}">
+      <span class="note-label">${icon('note')}便签</span><span class="note-text">${escapeHtml(note.text)}</span>
+    </button>`;
+    if (!version) {
+      const caption = mark || (file.dir===currentFolder()?'文件引用':`来自 ${folders[file.dir].name}`);
+      return `<button ${base} class="node nr" title="${escapeHtml(file.name)}">
+        ${refIcon(file)}<span class="ref-text"><span class="rn">${escapeHtml(file.name)}</span>
+        <span class="rm">${typeNames[file.type]} · ${escapeHtml(caption)}</span></span>
+      </button>`;
+    }
+    return `<button ${base} class="node nv${routeFor(id).fork?' branch':''}" aria-label="${escapeHtml(routeLabel(id)+' '+version.title+(adopted(id)?'，当前采用':''))}" title="${escapeHtml(file.name)}">
+      <span class="doc-preview"><span class="doc-sheet"><strong title="${escapeHtml(routeFor(id).name)}">${escapeHtml(routeFor(id).name)}</strong>${edition(id)}</span>
+      <span class="doc-kind">${fileIcon(file)}</span>${adopted(id)?'<span class="doc-status">当前采用</span>':''}</span>
+      <span class="doc-body"><span class="nj">${escapeHtml(version.title)}</span><span class="ns" title="${escapeHtml(version.summary)}">${escapeHtml(version.summary||'暂无修改说明')}</span>
+      <span class="nf"><span class="tn" title="${escapeHtml(mark||routeFor(id).name)}">${escapeHtml(mark||routeFor(id).name)}</span><time datetime="${file.modified.slice(0,10)}">${dateLabel(file.modified)}</time></span></span>
+    </button>`;
+  }).join('');
+  $('#boardEmpty').hidden = cards.length+childrenOf(currentFolder()).length>0;
+}
+
+/* 视角跟随当前文件夹。卡片和连线始终使用画布坐标。 */
+const minZoom = .50;
+const maxZoom = 2.20;
+const parentZoom = .65;
+const folderZoom = 1.38;
+const clamp = (value,low,high) => Math.max(low,Math.min(high,value));
+const camera = () => sample().cameras[currentFolder()] ?? {x:0,y:0,zoom:1,fitted:true};
+let worldSize = {width:0,height:0};
+
+function setBoardSize() {
+  if (sample().view!=='graph') return;
+  const cards = $$('#nodes .node,#folderTiles .folder-card');
+  worldSize = cards.reduce((size,card)=>({
+    width:Math.max(size.width,card.offsetLeft+card.offsetWidth+24),
+    height:Math.max(size.height,card.offsetTop+card.offsetHeight+24)
+  }),{width:0,height:0});
+  world.style.width = `${worldSize.width}px`;
+  world.style.height = `${worldSize.height}px`;
+}
+
+function setCamera(next) {
+  const {clientWidth:width,clientHeight:height} = viewport;
+  if (!width || !height) return;
+  const {zoom} = next;
+  // 保留一段可见画布，避免拖到内容完全消失。
+  if (worldSize.width) {
+    const marginX = Math.min(64,width/4,worldSize.width*zoom/2);
+    const marginY = Math.min(64,height/4,worldSize.height*zoom/2);
+    next.x = clamp(next.x,marginX-worldSize.width*zoom,width-marginX);
+    next.y = clamp(next.y,marginY-worldSize.height*zoom,height-marginY);
+  }
+  sample().cameras[currentFolder()] = next;
+  world.style.transform = `translate(${next.x}px, ${next.y}px) scale(${zoom})`;
+  const percent = Math.round(zoom*100);
+  $('#zoomFit').textContent = `${percent}%`;
+  $('#zoomFit').setAttribute('aria-label',`适应内容，当前缩放 ${percent}%`);
+  $('#zoomOut').disabled = zoom<=minZoom;
+  $('#zoomIn').disabled = zoom>=maxZoom;
+}
+
+function fitCanvas() {
+  const {clientWidth:width,clientHeight:height} = viewport;
+  if (!width || !height) return;
+  // 窄窗口优先让文字可读，剩余内容通过平移查看。
+  const preferred = Math.min(1,width/(worldSize.width||width),height/(worldSize.height||height));
+  const zoom = Math.max(.85,preferred);
+  setCamera({x:0,y:0,zoom,fitted:true});
+}
+
+function syncCamera() {
+  if (camera().fitted) fitCanvas();
+  else setCamera({...camera()});
+}
+
+function viewPosition(x,y,view=camera()) {
+  return {x:(x-view.x)/view.zoom,y:(y-view.y)/view.zoom};
+}
+
+function revealOnCanvas(element) {
+  if (sample().view!=='graph') return;
+  const padding = 18;
+  const view = camera();
+  const {zoom} = view;
+  const left = view.x+element.offsetLeft*zoom;
+  const top = view.y+element.offsetTop*zoom;
+  const rightPadding = Math.max(padding,viewport.clientWidth-padding-element.offsetWidth*zoom);
+  const bottomPadding = Math.max(padding,viewport.clientHeight-padding-element.offsetHeight*zoom);
+  const x = view.x+clamp(left,padding,rightPadding)-left;
+  const y = view.y+clamp(top,padding,bottomPadding)-top;
+  if (x!==view.x || y!==view.y) setCamera({x,y,zoom,fitted:false});
+}
+
+function curve(a,b) {
+  const ax = a.offsetLeft+a.offsetWidth/2, ay = a.offsetTop+a.offsetHeight/2;
+  const bx = b.offsetLeft+b.offsetWidth/2, by = b.offsetTop+b.offsetHeight/2;
+  if (Math.abs(bx-ax) >= Math.abs(by-ay)) {
+    const dir = bx >= ax ? 1 : -1;
+    const start = ax+dir*a.offsetWidth/2, end = bx-dir*b.offsetWidth/2;
+    const bend = Math.max(12,Math.abs(end-start)*.54);
+    return `M${start} ${ay} C${start+dir*bend} ${ay} ${end-dir*bend} ${by} ${end} ${by}`;
+  }
+  const dir = by >= ay ? 1 : -1;
+  const start = ay+dir*a.offsetHeight/2, end = by-dir*b.offsetHeight/2;
+  const bend = Math.max(12,Math.abs(end-start)*.54);
+  return `M${ax} ${start} C${ax} ${start+dir*bend} ${bx} ${end-dir*bend} ${bx} ${end}`;
+}
+
+function drawEdges() {
+  if (sample().view !== 'graph') return;
+  const cards = new Map($$('#nodes .node').map(card => [card.dataset.id,card]));
+  const selected = sample().selected;
+  const edges = Object.entries(data().versions).flatMap(([id,v]) => v.source ? [{
+    from:v.source,to:id,kind:v.route===versionFor(v.source)?.route?'revision':'fork'
+  }] : []);
+  for (const ref of data().references) {
+    if (ref.from===selected || ref.to===selected) edges.push({...ref,kind:'reference'});
+  }
+  for (const [id,note] of Object.entries(data().notes)) {
+    if (note.target && (id===selected || note.target===selected)) edges.push({from:id,to:note.target,kind:'reference'});
+  }
+  $('#edges').innerHTML = edges.map(({from,to,kind}) => {
+    if (!cards.has(from)||!cards.has(to)) return '';
+    const hot = selected===from||selected===to ? ' hot' : '';
+    return `<path class="ep ${kind}${hot}" data-from="${from}" data-to="${to}" d="${curve(cards.get(from),cards.get(to))}"/>`;
+  }).join('');
+}
+
+function renderDetail() {
+  const id = sample().selected;
+  const file = fileFor(id);
+  const version = versionFor(id);
+  const note = data().notes[id];
+  $('#detailTitle').textContent = note?'便签详情':'文件详情';
+  if (note) {
+    $('#detailBody').innerHTML = `<p class="d-note">${escapeHtml(note.text)}</p>
+      ${note.target?`<section><h3>关联文件</h3>${fileLink(note.target,nameFor(note.target))}</section>`:''}
+      <div class="canvas-action">${action('edit-note','编辑便签')}${action('remove','移除便签')}</div>`;
+    return;
+  }
+  if (!file) {
+    $('#detailBody').innerHTML = '<p class="d-empty">选中文件后，可以查看来源、记录新版本或添加标记。</p>';
+    return;
+  }
+  const latest = latestVersion(id);
+  const title = escapeHtml(version?.title||file.name);
+  const mark = escapeHtml(data().marks[id]);
+  const placement = sample().view==='graph'&&hasCard(id) ? ''
+    : action('place',hasCard(id)?'在画布中查看':'放入画布');
+  const revisionAction = !version || latest===id ? action('revise','新建修订版','primary') : '';
+  const source = version?.source;
+  const origin = source ? `<p class="source-text">${versionFor(source)?.route===version.route?'修订自':'基于'} ${fileLink(source,routeLabel(source)+' · '+nameFor(source))}</p>` : '';
+  const history = version ? `<section class="history-section"><h3>${escapeHtml(routeFor(id).name)}的版本</h3>${origin}
+    <ol class="history-list">${routeVersions(version.route).map(item => `
+      <li><button type="button" class="link-btn${item===id?' sel':''}" data-pick="${item}" ${item===id?'aria-current="true"':''}>
+      <span>${escapeHtml(nameFor(item))}</span><span class="version-no">${edition(item)}${adopted(item)?' · 采用':''}</span></button></li>`).join('')}
+    </ol>${!adopted(id)?`<div class="canvas-action">${action('adopt','设为当前采用')}</div>`:''}</section>` : '';
+  const references = data().references.flatMap(ref => {
+    if (ref.to===id) return [ref.from];
+    return ref.from===id ? [ref.to] : [];
+  });
+  const relatedNotes = Object.entries(data().notes).filter(([,item])=>item.target===id);
+  const related = references.length || relatedNotes.length ? `<section><h3>关联内容</h3>
+    ${references.map(ref=>fileLink(ref,nameFor(ref))).join('')}
+    ${relatedNotes.map(([noteId,item])=>fileLink(noteId,item.text)).join('')}</section>` : '';
+  $('#detailBody').innerHTML = `
+    <div class="d-top">${refIcon(file)}<div><div class="d-title">${title}</div>
+    ${version?`<p class="d-filename">${escapeHtml(file.name)}</p>`:''}
+    <div class="d-chips">${version?`<span class="chip">${edition(id)}</span>`:''}${adopted(id)?'<span class="chip active">当前采用</span>':''}${mark?`<span class="chip">${mark}</span>`:''}</div></div></div>
+    <section><h3>文档操作</h3><div class="d-actions">${placement}${revisionAction}${action('fork','基于此版另开方案')}${action('mark',mark?'编辑标记':'添加标记')}</div>
+    ${version&&latest!==id?`<p class="source-text">继续修订请从本方案的 ${fileLink(latest,edition(latest))} 开始。</p>`:''}</section>
+    ${history}${version?.summary?`<section><h3>修改说明</h3><p class="d-note">${escapeHtml(version.summary)}</p></section>`:''}${related}
+    <section><h3>文件位置</h3><dl class="dm"><div><dt>目录</dt><dd title="${escapeHtml(pathFor(file))}">${escapeHtml(pathFor(file))}</dd></div>
+    <div><dt>修改时间</dt><dd>${file.modified}</dd></div>${file.size?`<div><dt>大小</dt><dd>${file.size}</dd></div>`:''}</dl>
+    ${hasCard(id)?`<div class="canvas-action">${action('remove','移出画布')}</div>`:''}</section>`;
+}
+
+function renderSelection() {
+  const id = sample().selected;
+  $$('#nodes .node').forEach(card => {
+    const on = card.dataset.id===id;
+    card.classList.toggle('sel',on);
+    card.setAttribute('aria-pressed',String(on));
+  });
+  $$('#tree .tr,#listBody tr').forEach(row => {
+    const on = row.dataset.file===id;
+    row.classList.toggle('sel',on);
+    if (on) row.setAttribute('aria-current','true');
+    else row.removeAttribute('aria-current');
+  });
+  renderDetail();
+  drawEdges();
+}
+
+function select(id,{detail=false,reveal=false,focus=false}={}) {
+  sample().selected = fileFor(id)||data().notes[id] ? id : null;
+  if (detail) {
+    document.body.classList.add('detail-open');
+    document.body.classList.remove('side-open');
+    syncPanels();
+  }
+  renderSelection();
+  const card = $(`#nodes [data-id="${id}"]`);
+  if (reveal && card && sample().view==='graph') {
+    revealOnCanvas(card);
+    if (focus) card.focus({preventScroll:true});
+  }
+}
+
+function showItem(id,{detail=true,focus=false}={}) {
+  const dir = fileFor(id)?.dir || data().notes[id]?.dir;
+  if (dir && dir!==currentFolder() && (sample().view!=='graph' || !hasCard(id))) {
+    // 过渡提交后再选中，避免在旧目录上写入选择。
+    openFolder(dir,{focus:false,onCommit:()=>select(id,{detail,focus,reveal:window.innerWidth>1200})});
+    return;
+  }
+  if (data().notes[id] && sample().view!=='graph') switchView('graph');
+  select(id,{detail,focus,reveal:window.innerWidth>1200});
+}
+
+function syncPanels() {
+  $('#btnMenu').setAttribute('aria-expanded',String(document.body.classList.contains('side-open')));
+  $('#btnDetail').setAttribute('aria-expanded',String(document.body.classList.contains('detail-open')));
+}
+
+function syncView() {
+  const dir = currentFolder();
+  const graph = sample().view==='graph';
+  document.body.dataset.mode = mode;
+  document.body.dataset.view = sample().view;
+  document.body.dataset.folder = dir;
+  $('#btnIntake').setAttribute('aria-pressed',String(mode==='intake'));
+  $('#btnOrg').setAttribute('aria-pressed',String(mode==='organized'));
+  $('#segG').setAttribute('aria-pressed',String(graph));
+  $('#segL').setAttribute('aria-pressed',String(!graph));
+  $('#pageTitle').textContent = folders[dir].name;
+  $('#pageSub').textContent = folderSummary(dir);
+  $('#btnUp').hidden = !folders[dir].parent;
+  const hints = [];
+  if (folders[dir].parent) hints.push('滚轮缩小可返回上一级');
+  if (childrenOf(dir).length) hints.push('指向文件夹，向上滚动可进入');
+  $('#zoomHint').textContent = hints.join(' · ');
+  $('#crumb').innerHTML = folderTrail(dir).slice(0,-1).map(part=>
+    `<button type="button" data-folder="${part}">${folders[part].name}</button>${icon('chevron')}`
+  ).join('')+`<span aria-current="location">${dir==='root'?'工作区':folders[dir].name}</span>`;
+}
+
+function syncStatus() {
+  $('#boardStatus').textContent = sample().status;
+  $('#btnUndo').disabled = sample().undo.length===0;
+}
+
+function render() {
+  syncView();
+  renderFiles();
+  renderFolderTiles();
+  renderCards();
+  setBoardSize();
+  syncCamera();
+  renderSelection();
+  syncStatus();
+}
+
+function switchView(view) {
+  sample().view = view;
+  syncView();
+  setBoardSize();
+  syncCamera();
+  renderSelection();
+}
+
+function closeDrawers() {
+  document.body.classList.remove('side-open');
+  if (window.innerWidth<=1200) document.body.classList.remove('detail-open');
+  syncPanels();
+}
+
+let navigating = false;
+function setMotionOrigin(clientX,clientY) {
+  const bounds = viewport.getBoundingClientRect();
+  document.documentElement.style.setProperty('--vt-x',`${Math.max(0,Math.min(bounds.width,clientX-bounds.left))}px`);
+  document.documentElement.style.setProperty('--vt-y',`${Math.max(0,Math.min(bounds.height,clientY-bounds.top))}px`);
+}
+
+function openFolder(dir,{focus=true,direction,onCommit}={}) {
+  if (navigating || !Object.hasOwn(folders,dir) || dir===currentFolder()) return;
+  const way = direction || (folderTrail(dir).length>folderTrail(currentFolder()).length ? 'in' : 'out');
+  const swap = () => { openFolderNow(dir,{focus}); onCommit?.(); };
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || reduced) {
+    swap();
+    if (!reduced) {
+      world.getAnimations().forEach(animation=>animation.cancel());
+      world.animate([{opacity:.45},{opacity:1}],{duration:240,easing:'cubic-bezier(.22,1,.36,1)'});
+    }
+    return;
+  }
+  navigating = true;
+  document.documentElement.dataset.nav = way;
+  const transition = document.startViewTransition(swap);
+  transition.finished.catch(()=>{}).finally(()=>{
+    navigating = false;
+    delete document.documentElement.dataset.nav;
+  });
+}
+
+function openFolderNow(dir,{focus=true}={}) {
+  if (!Object.hasOwn(folders,dir) || dir===currentFolder()) return;
+  const current = sample();
+  const previous = currentFolder();
+  const previousTrail = folderTrail(previous);
+  const returnPoint = previousTrail.includes(dir) ? previousTrail[previousTrail.indexOf(dir)+1] : null;
+  current.selections[previous] = current.selected;
+  current.folder = dir;
+  current.returnFolder = returnPoint;
+  if (returnPoint) delete current.cameras[dir];
+  const selected = current.selections[dir];
+  current.selected = fileFor(selected) || data().notes[selected] ? selected : null;
+  current.status = returnPoint ? `已返回「${folders[dir].name}」，刚离开「${folders[returnPoint].name}」。`
+    : `已进入「${folders[dir].name}」。拖动空白处可平移。`;
+  folderTrail(dir).forEach(part=>current.expanded.add(part));
+  closeDrawers();
+  render();
+  const tile = returnPoint && $(`#folderTiles [data-folder="${returnPoint}"]`);
+  if (tile) revealOnCanvas(tile);
+  if (focus) {
+    const destination = tile && current.view==='graph' ? tile : $('#pageTitle');
+    destination.focus({preventScroll:true});
+  }
+}
+
+function checkpoint() {
+  const current = sample();
+  current.undo.push({data:structuredClone(current.data),folder:current.folder,selected:current.selected});
+  if (current.undo.length>30) current.undo.shift();
+}
+
+function update(change,message,{id,onBoard=false}={}) {
+  checkpoint();
+  change(data());
+  if (id!==undefined) sample().selected = id;
+  if (onBoard) {
+    sample().view = 'graph';
+    closeDrawers();
+  }
+  sample().status = message;
+  render();
+  if (onBoard) select(id,{reveal:true,focus:true});
+}
+
+function undo() {
+  const current = sample();
+  const before = current.undo.pop();
+  if (!before) return;
+  current.data = before.data;
+  if (current.folder!==before.folder) openFolder(before.folder,{focus:false});
+  current.selected = before.selected;
+  current.status = `已撤销「${folders[before.folder].name}」中的上一步。`;
+  render();
+  select(before.selected,{reveal:true});
+  if ($('#btnUndo').disabled) $('#btnPlace').focus({preventScroll:true});
+}
+
+function cardSize(id) {
+  const card = $(`#nodes [data-id="${id}"]`);
+  if (card?.offsetWidth && (!versionFor(id) || card.classList.contains('nv'))) {
+    return {width:card.offsetWidth,height:card.offsetHeight};
+  }
+  if (data().notes[id]) return {width:210,height:164};
+  if (versionFor(id)) return {width:194,height:212};
+  return {width:234,height:72};
+}
+
+function freePosition(id,preferred) {
+  const corner = viewPosition(26,30);
+  const origin = preferred||{x:Math.max(12,Math.round(corner.x)),y:Math.max(12,Math.round(corner.y))};
+  const size = cardSize(id);
+  const used = Object.entries(board()).filter(([other])=>other!==id)
+    .map(([other,point])=>({...point,...cardSize(other)}));
+  childrenOf(currentFolder()).forEach((child,index)=>used.push({...(folderBoard()[child]||folderPoint(index)),width:194,height:96}));
+  for (let row=0;row<=used.length;row++) {
+    for (const offset of [0,1,-1]) {
+      const x = origin.x+offset*(size.width+26);
+      const y = origin.y+row*(size.height+24);
+      if (x<12) continue;
+      const overlaps = used.some(card=>x<card.x+card.width+12 && x+size.width+12>card.x &&
+        y<card.y+card.height+12 && y+size.height+12>card.y);
+      if (!overlaps) return {x,y};
+    }
+  }
+  return {x:origin.x,y:Math.max(origin.y,...used.map(card=>card.y+card.height+26))};
+}
+
+function placeFile(id,point) {
+  const file = fileFor(id);
+  if (!file) return;
+  if (hasCard(id)) {
+    closeDrawers();
+    switchView('graph');
+    select(id,{reveal:true,focus:true});
+    sample().status = `已定位「${file.name}」。`;
+    syncStatus();
+    return;
+  }
+  update(doc=>{doc.boards[currentFolder()][id]=point||freePosition(id);},
+    `已将「${file.name}」放入当前画布。文件保留在原目录。`,{id,onBoard:true});
+}
+
+let submitAction;
+let dialogTrigger;
+const cancelDialog = $('#cancelDialog');
+function openDialog(title,body,label,accept) {
+  dialogTrigger = document.activeElement;
+  submitAction = accept;
+  $('#dialogTitle').textContent = title;
+  $('#dialogBody').innerHTML = body;
+  $('#formError').hidden = true;
+  $('#submitDialog').textContent = label;
+  dialog.returnValue = '';
+  dialog.showModal();
+  (form.querySelector('[autofocus]')||cancelDialog).focus();
+}
+
+form.addEventListener('submit',event=>{
+  event.preventDefault();
+  const result = submitAction(new FormData(form));
+  if (typeof result==='string') {
+    $('#formError').textContent = result;
+    $('#formError').hidden = false;
+    return;
+  }
+  dialog.close('applied');
+  result();
+  if (document.activeElement===document.body) $('#detailTitle').focus({preventScroll:true});
+});
+cancelDialog.addEventListener('click',()=>dialog.close());
+dialog.addEventListener('close',()=>{
+  if (dialog.returnValue!=='applied' && dialogTrigger?.isConnected) dialogTrigger.focus({preventScroll:true});
+});
+form.addEventListener('input',()=>{ $('#formError').hidden=true; });
+
+function fileOptions(files,selected) {
+  return files.map(file=>`<option value="${file.id}" ${file.id===selected?'selected':''}>${escapeHtml(file.name)} · ${folderPath(file.dir)}</option>`).join('');
+}
+
+function openPlaceDialog() {
+  const current = fileFor(sample().selected);
+  const unplaced = filesOf(currentFolder()).find(file=>!hasCard(file.id)) || data().files.find(file=>!hasCard(file.id));
+  const selected = current && !hasCard(current.id) ? current.id : (unplaced||current)?.id;
+  openDialog('放入文件',`<p>将文件引用放入「${folders[currentFolder()].name}」。已放入的文件会直接定位。</p>`+
+    `<label for="placeFile">工作区文件</label><select id="placeFile" name="file" autofocus>${fileOptions(data().files,selected)}</select>`,
+    '放入画布',values=>()=>placeFile(values.get('file')));
+}
+
+function exampleTimestamp() {
+  const now = new Date();
+  const pad = number => String(number).padStart(2,'0');
+  return `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+function copyFile(file,title,dir) {
+  const safe = title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'')||'新文档';
+  let name = `${safe}.${file.type}`;
+  let suffix = 2;
+  while (data().files.some(item=>item.dir===dir&&item.name.toLowerCase()===name.toLowerCase())) {
+    name = `${safe}（${suffix++}）.${file.type}`;
+  }
+  return {...file,id:nextId('file'),dir,name,modified:exampleTimestamp()};
+}
+
+function openVersionDialog(id,fork) {
+  const file = fileFor(id);
+  const version = versionFor(id);
+  const dir = currentFolder();
+  if (!file || (!fork && version && latestVersion(id)!==id)) return;
+  const candidates = data().files.filter(item=>item.id!==id && !versionFor(item.id));
+  const source = version ? `${routeLabel(id)} · ${nameFor(id)}` : `${file.name}（将登记为这一方案的第 1 版）`;
+  const submitLabel = fork?'创建方案':'创建修订版';
+  openDialog(fork?'基于此版另开方案':'新建修订版',`
+    <p>${fork?'从所选版本另开一套方案，之后可以单独修订。':'沿用当前方案，记录一份新的修订版。'}</p>
+    <div class="source-box">来源 · ${escapeHtml(source)}</div>
+    ${fork?'<label for="newRoute">方案名称</label><input id="newRoute" name="route" maxlength="36" placeholder="如：分期实施方案" required autofocus>':''}
+    <label for="versionMethod">文件来源</label><select id="versionMethod" name="method" ${fork?'':'autofocus'}>
+      <option value="copy">创建一份示例副本</option>${candidates.length?'<option value="existing">选用已有文件</option>':''}</select>
+    <p id="copyLocation">示例副本将放在「${folderPath(dir)}」。</p>
+    <div id="existingChoice" hidden><label for="existingFile">登记为新版的文件</label>
+      <select id="existingFile" name="existing" disabled required><option value="">选择一份文件</option>${fileOptions(candidates)}</select>
+      <p>可选工作区内尚未登记为版本的文件。</p></div>
+    <label for="newTitle">这一版的名称（可选）</label><input id="newTitle" name="title" maxlength="48" placeholder="如：补充评审意见">
+    <label for="newSummary">修改说明（可选）</label><textarea id="newSummary" name="summary" maxlength="240"></textarea>`,submitLabel,values=>{
+      const newRoute = String(values.get('route')||'').trim();
+      if (fork && !newRoute) return '请输入方案名称。';
+      if (fork && Object.values(data().routes).some(route=>route.family===(routeFor(id)?.family||id) && route.name===newRoute)) {
+        return '这份文档已有同名方案，请换一个名称。';
+      }
+      const existing = values.get('method')==='existing' ? candidates.find(item=>item.id===values.get('existing')) : null;
+      if (values.get('method')==='existing'&&!existing) return '请选择一份已有文件。';
+      const number = fork?1:(version?.number||1)+1;
+      const title = String(values.get('title')||'').trim()|| (existing?fileStem(existing):fork?'初稿':`第 ${number} 版修订稿`);
+      const summary = String(values.get('summary')||'').trim();
+      const target = existing||copyFile(file,`${newRoute||routeFor(id)?.name||fileStem(file)}_${title}`,dir);
+      return ()=>{
+        const sourceRoute = version?.route||nextId('route');
+        const newRouteId = fork?nextId('route'):sourceRoute;
+        const family = routeFor(id)?.family||id;
+        update(doc=>{
+          if (!version) {
+            doc.routes[sourceRoute] = {name:fileStem(file),family};
+            doc.versions[id] = {route:sourceRoute,number:1,source:null,title:fileStem(file),summary:''};
+          }
+          if (fork) doc.routes[newRouteId] = {name:newRoute,family,fork:true};
+          if (!existing) doc.files.push(target);
+          doc.versions[target.id] = {route:newRouteId,number,source:id,title,summary};
+          const positions = doc.boards[dir];
+          if (!version || !hasCard(id)) positions[id] = freePosition(id,positions[id]);
+          const sourcePoint = positions[id];
+          const sourceSize = cardSize(id);
+          const nextPoint = fork
+            ? {x:sourcePoint.x,y:sourcePoint.y+sourceSize.height+36}
+            : {x:sourcePoint.x+sourceSize.width+28,y:sourcePoint.y};
+          positions[target.id] = freePosition(target.id,positions[target.id]||nextPoint);
+        },`已${existing?'登记':'创建示例'}「${newRoute||routeFor(id)?.name||fileStem(file)}」的第 ${number} 版。`,{id:target.id,onBoard:true});
+      };
+    });
+  $('#versionMethod').addEventListener('change',event=>{
+    const useExisting = event.target.value==='existing';
+    $('#copyLocation').hidden = useExisting;
+    $('#existingChoice').hidden = !useExisting;
+    $('#existingFile').disabled = !useExisting;
+    $('#submitDialog').textContent = useExisting?(fork?'登记新方案':'登记修订版'):submitLabel;
+  });
+}
+
+function openNoteDialog(existingId) {
+  const current = data().notes[existingId];
+  const dir = currentFolder();
+  const targetId = current ? current.target : fileFor(sample().selected)?.id;
+  openDialog(current?'编辑便签':'添加便签',`
+    <label for="noteText">便签内容</label><textarea id="noteText" name="text" maxlength="250" required autofocus>${escapeHtml(current?.text)}</textarea>
+    <label for="noteTarget">关联文件（可选）</label><select id="noteTarget" name="target">
+    <option value="">独立放在画布上</option>${fileOptions(data().files,targetId)}</select>`,current?'保存便签':'添加便签',values=>{
+      const text = String(values.get('text')||'').trim();
+      if (!text) return '请输入便签内容。';
+      const target = values.get('target')||null;
+      return ()=>{
+        const id = existingId||nextId('note');
+        update(doc=>{
+          doc.notes[id] = {text,target,dir};
+          const positions = doc.boards[dir];
+          const anchor = positions[target];
+          if (!hasCard(id)) positions[id] = freePosition(id,anchor?{x:anchor.x+cardSize(target).width+24,y:anchor.y+34}:undefined);
+        },current?'已更新便签。':'已添加便签。',{id,onBoard:true});
+      };
+    });
+}
+
+function openMarkDialog(id) {
+  const mark = data().marks[id];
+  openDialog(mark?'编辑标记':'添加标记',`<p>用简短文字标注这份文件，例如「需复核」。</p>
+    <label for="markText">标记</label><input id="markText" name="text" maxlength="14" value="${escapeHtml(mark)}" autofocus>
+    ${mark?'<p>清空内容可以移除标记。</p>':''}`,'保存标记',values=>{
+      const text = String(values.get('text')||'').trim();
+      if (!text&&!mark) return '请输入标记文字。';
+      return ()=>update(doc=>{
+        if (text) doc.marks[id] = text;
+        else delete doc.marks[id];
+      },text?'已保存标记。':'已移除标记。');
+    });
+}
+
+function removeCard(id) {
+  const isNote = Boolean(data().notes[id]);
+  update(doc=>{
+    delete doc.boards[currentFolder()][id];
+    if (isNote) delete doc.notes[id];
+  },isNote?'已移除便签。':'已移出画布，文件仍在原目录。',{id:isNote?null:id});
+}
+
+$('#detailBody').addEventListener('click',event=>{
+  const button = event.target.closest('button');
+  const id = sample().selected;
+  if (!button) return;
+  if (button.dataset.pick) {
+    showItem(button.dataset.pick);
+    ($(`#detailBody [data-pick="${button.dataset.pick}"]`)||$('#detailTitle')).focus({preventScroll:true});
+    return;
+  }
+  switch (button.dataset.action) {
+    case 'place': placeFile(id); break;
+    case 'revise': openVersionDialog(id,false); break;
+    case 'fork': openVersionDialog(id,true); break;
+    case 'mark': openMarkDialog(id); break;
+    case 'edit-note': openNoteDialog(id); break;
+    case 'remove': removeCard(id); break;
+    case 'adopt':
+      update(doc=>{doc.adopted[routeFor(id).family]=id;},`已将「${routeLabel(id)}」设为当前采用。`);
+      $('#detailTitle').focus({preventScroll:true});
+      break;
+  }
+});
+
+/* 拖入文件只添加引用。移动卡片只记录坐标。 */
+const fileDragType = 'application/x-banyan-file';
+let draggingFile;
+$('#tree').addEventListener('dragstart',event=>{
+  const button = event.target.closest('.tr');
+  if (!button || !event.dataTransfer) return;
+  draggingFile = button.dataset.file;
+  event.dataTransfer.setData(fileDragType,draggingFile);
+  event.dataTransfer.effectAllowed = 'copy';
+  if (sample().view!=='graph') switchView('graph');
+});
+function clearFileDrag() {
+  draggingFile = null;
+  viewport.classList.remove('receiving');
+}
+$('#tree').addEventListener('dragend',clearFileDrag);
+viewport.addEventListener('dragover',event=>{
+  if (!draggingFile || !event.dataTransfer?.types.includes(fileDragType)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+  viewport.classList.add('receiving');
+});
+viewport.addEventListener('dragleave',event=>{
+  if (!viewport.contains(event.relatedTarget)) viewport.classList.remove('receiving');
+});
+viewport.addEventListener('drop',event=>{
+  const id = event.dataTransfer?.getData(fileDragType);
+  if (!draggingFile || id!==draggingFile) return;
+  event.preventDefault();
+  const at = pointerInViewport(event);
+  const point = viewPosition(at.x,at.y);
+  clearFileDrag();
+  placeFile(id,{x:Math.max(12,Math.round(point.x-20)),y:Math.max(12,Math.round(point.y-18))});
+});
+
+function pointerInViewport(event) {
+  const bounds = viewport.getBoundingClientRect();
+  return {x:event.clientX-bounds.left,y:event.clientY-bounds.top};
+}
+
+function zoomAt(zoom,{x,y}) {
+  const anchor = viewPosition(x,y);
+  setCamera({x:x-anchor.x*zoom,y:y-anchor.y*zoom,zoom,fitted:false});
+}
+
+function zoomFromCenter(factor) {
+  const zoom = clamp(camera().zoom*factor,minZoom,maxZoom);
+  zoomAt(zoom,{x:viewport.clientWidth/2,y:viewport.clientHeight/2});
+}
+
+let moving;
+let panning;
+let skipClick;
+let wheelGesture;
+viewport.addEventListener('wheel',event=>{
+  if (!event.deltaY || Math.abs(event.deltaX)>Math.abs(event.deltaY)) return;
+  event.preventDefault();
+  if (moving || panning || draggingFile || navigating) return;
+  const direction = Math.sign(event.deltaY);
+  const now = performance.now();
+  const dir = currentFolder();
+  if (!wheelGesture || wheelGesture.mode!==mode || wheelGesture.direction!==direction ||
+      now-wheelGesture.time>200 || (!wheelGesture.navigated && wheelGesture.dir!==dir)) {
+    wheelGesture = {mode,dir,direction,origin:{...camera()},navigated:false};
+  }
+  wheelGesture.time = now;
+  if (wheelGesture.navigated) return;
+
+  const unit = event.deltaMode===1 ? 16 : event.deltaMode===2 ? viewport.clientHeight : 1;
+  const delta = clamp(event.deltaY*unit,-180,180);
+  const zoom = clamp(camera().zoom*Math.exp(-delta*.002),minZoom,maxZoom);
+  const pointed = document.elementFromPoint(event.clientX,event.clientY);
+  const target = pointed?.closest('#folderTiles .folder-card')?.dataset.folder;
+  const destination = direction>0 && zoom<=parentZoom ? folders[dir].parent :
+    direction<0 && zoom>=folderZoom ? target : null;
+  if (destination) {
+    // 记录开始滚动时的视角，并把这串滚动限制在一次层级切换内。
+    sample().cameras[dir] = wheelGesture.origin;
+    wheelGesture.navigated = true;
+    setMotionOrigin(event.clientX,event.clientY);
+    openFolder(destination,{focus:false,direction:direction>0?'out':'in'});
+    return;
+  }
+  zoomAt(zoom,pointerInViewport(event));
+},{passive:false});
+
+viewport.addEventListener('pointerdown',event=>{
+  if (!event.isPrimary || event.button!==0) return;
+  const {pointerId,clientX,clientY} = event;
+  const tile = event.target.closest('#folderTiles .folder-card');
+  const card = event.target.closest('#nodes .node');
+  if (!tile && !card) {
+    panning = {pointerId,clientX,clientY,view:camera(),mode,dir:currentFolder()};
+    viewport.setPointerCapture(pointerId);
+    viewport.classList.add('panning');
+    return;
+  }
+  skipClick = null;
+  if (tile) {
+    const id = tile.dataset.folder;
+    moving = {card:tile,id,kind:'folder',pointerId,clientX,clientY,point:{...(folderBoard()[id]||folderPoint(0))},zoom:camera().zoom,mode,dir:currentFolder()};
+    return;
+  }
+  const id = card.dataset.id;
+  moving = {card,id,kind:'file',pointerId,clientX,clientY,point:board()[id],zoom:camera().zoom,mode,dir:currentFolder()};
+});
+window.addEventListener('pointermove',event=>{
+  if (panning?.pointerId===event.pointerId && panning.mode===mode && panning.dir===currentFolder()) {
+    const {view,clientX,clientY} = panning;
+    setCamera({x:view.x+event.clientX-clientX,y:view.y+event.clientY-clientY,zoom:view.zoom,fitted:false});
+    return;
+  }
+  if (!moving || event.pointerId!==moving.pointerId || moving.mode!==mode || moving.dir!==currentFolder()) return;
+  const {card,id,kind,point,zoom} = moving;
+  const dx = event.clientX-moving.clientX, dy = event.clientY-moving.clientY;
+  if (!moving.next && Math.hypot(dx,dy)<5) return;
+  if (!moving.next) {
+    card.setPointerCapture(event.pointerId);
+    card.classList.add('moving');
+    if (kind!=='folder') select(id);
+  }
+  moving.next = {x:Math.max(12,Math.round(point.x+dx/zoom)),y:Math.max(12,Math.round(point.y+dy/zoom))};
+  card.style.left = `${moving.next.x}px`;
+  card.style.top = `${moving.next.y}px`;
+  setBoardSize();
+  drawEdges();
+});
+function finishMove(event,cancel) {
+  if (panning?.pointerId===event.pointerId) {
+    panning = null;
+    viewport.classList.remove('panning');
+  }
+  if (!moving || moving.pointerId!==event.pointerId) return;
+  const {id,card,kind,point,next,dir,mode:dragMode} = moving;
+  moving = null;
+  if (!next || dragMode!==mode || dir!==currentFolder()) return;
+  card.classList.remove('moving');
+  if (cancel) {
+    card.style.left = `${point.x}px`;
+    card.style.top = `${point.y}px`;
+    setBoardSize();
+    drawEdges();
+    return;
+  }
+  skipClick = id;
+  if (next.x===point.x && next.y===point.y) return;
+  checkpoint();
+  if (kind==='folder') {
+    data().folderBoards[dir][id] = next;
+    sample().status = '已调整文件夹位置。';
+  } else {
+    board()[id] = next;
+    sample().status = '已调整卡片位置。';
+  }
+  syncStatus();
+}
+window.addEventListener('pointerup',event=>finishMove(event,false));
+window.addEventListener('pointercancel',event=>finishMove(event,true));
+$('#nodes').addEventListener('click',event=>{
+  const card = event.target.closest('.node');
+  if (!card) return;
+  if (skipClick===card.dataset.id && event.detail) {
+    skipClick = null;
+    return;
+  }
+  select(card.dataset.id,{detail:true});
+});
+const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+viewport.addEventListener('keydown',event=>{
+  const step = arrows[event.key];
+  if (!step) return;
+  const tile = event.target.closest('#folderTiles .folder-card');
+  const card = event.target.closest('.node');
+  if (tile) {
+    event.preventDefault();
+    const id = tile.dataset.folder;
+    const point = folderBoard()[id] || folderPoint(0);
+    const next = {x:Math.max(12,point.x+step[0]*16),y:Math.max(12,point.y+step[1]*16)};
+    if (next.x===point.x && next.y===point.y) return;
+    const dir = currentFolder();
+    update(doc=>{doc.folderBoards[dir][id]=next;},'已调整文件夹位置。');
+    $(`#folderTiles [data-folder="${id}"]`)?.focus({preventScroll:true});
+  } else if (card) {
+    event.preventDefault();
+    const id = card.dataset.id;
+    const point = board()[id];
+    const next = {x:Math.max(12,point.x+step[0]*16),y:Math.max(12,point.y+step[1]*16)};
+    if (next.x===point.x && next.y===point.y) return;
+    update(doc=>{doc.boards[currentFolder()][id]=next;},'已调整卡片位置。',{id});
+    select(id,{reveal:true,focus:true});
+  } else if (event.target===viewport) {
+    event.preventDefault();
+    const view = camera();
+    setCamera({x:view.x-step[0]*48,y:view.y-step[1]*48,zoom:view.zoom,fitted:false});
+  }
+});
+viewport.addEventListener('focusin',event=>{
+  if (event.target.matches('.node:focus-visible,.folder-card:focus-visible')) revealOnCanvas(event.target);
+});
+
+function navigateClick(event) {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const {toggle,folder,file} = button.dataset;
+  if (toggle) {
+    const expanded = sample().expanded;
+    if (expanded.has(toggle)) expanded.delete(toggle);
+    else expanded.add(toggle);
+    renderTree();
+    renderSelection();
+    $(`#tree [data-toggle="${toggle}"]`).focus({preventScroll:true});
+  } else if (folder) {
+    // 刚拖动过的文件夹不再触发进入，避免拖完就跳层。
+    if (skipClick===folder) { skipClick=null; return; }
+    openFolder(folder);
+  } else if (file) showItem(file);
+}
+for (const selector of ['#tree','#listBody','#crumb','#folderTiles']) {
+  $(selector).addEventListener('click',navigateClick);
+}
+$('#btnUp').addEventListener('click',()=>openFolder(folders[currentFolder()].parent));
+$('#zoomOut').addEventListener('click',()=>zoomFromCenter(1/1.15));
+$('#zoomIn').addEventListener('click',()=>zoomFromCenter(1.15));
+$('#zoomFit').addEventListener('click',fitCanvas);
+$('#btnPlace').addEventListener('click',openPlaceDialog);
+$('#btnNote').addEventListener('click',()=>openNoteDialog());
+$('#btnUndo').addEventListener('click',undo);
+$('#segG').addEventListener('click',()=>switchView('graph'));
+$('#segL').addEventListener('click',()=>switchView('list'));
+function switchMode(next) {
+  if (next===mode) return;
+  mode = next;
+  closeDrawers();
+  render();
+}
+$('#btnIntake').addEventListener('click',()=>switchMode('intake'));
+$('#btnOrg').addEventListener('click',()=>switchMode('organized'));
+$('#btnMenu').addEventListener('click',()=>{
+  document.body.classList.toggle('side-open');
+  document.body.classList.remove('detail-open');
+  syncPanels();
+});
+$('#btnDetail').addEventListener('click',()=>{
+  document.body.classList.toggle('detail-open');
+  document.body.classList.remove('side-open');
+  syncPanels();
+});
+$('#scrim').addEventListener('click',closeDrawers);
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && !dialog.open) closeDrawers();
+});
+window.addEventListener('resize',()=>{
+  if (window.innerWidth>900) document.body.classList.remove('side-open');
+  syncPanels();
+  setBoardSize();
+  drawEdges();
+});
+/* 卡片聚光只更新 CSS 变量，不触发重排，也不改变任何业务状态。 */
+document.addEventListener('pointermove',event=>{
+  const surface = event.target.closest('.node,.folder-card');
+  if (!surface) return;
+  const bounds = surface.getBoundingClientRect();
+  surface.style.setProperty('--mx',`${event.clientX-bounds.left}px`);
+  surface.style.setProperty('--my',`${event.clientY-bounds.top}px`);
+},{passive:true});
+if (window.innerWidth>1200) document.body.classList.add('detail-open');
+syncPanels();
+render();
+})();
+</script>
+</body>
+</html>
