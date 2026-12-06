@@ -42,6 +42,7 @@ import {
   fileFor,
   filesOf,
   isAdopted,
+  nameFor,
   routeFor,
   routeLabel,
 } from "@/lib/workspace";
@@ -50,7 +51,10 @@ import { placeholderFile } from "@/lib/fsEvents";
 import { DocCard } from "./DocCard";
 import { EdgeLayer, type EdgeBox } from "./EdgeLayer";
 import { FolderTile } from "./FolderTile";
+import { LinkMenu, type LinkMenuChoice } from "./LinkMenu";
+import { CanvasMenu } from "./CanvasMenu";
 import { NoteCard } from "./NoteCard";
+import { UnplacedBar } from "./UnplacedBar";
 import { useCamera } from "./useCamera";
 import { ProjectMap } from "@/features/navigation/ProjectMap";
 import { intersects, visibleWorldRect, type Size } from "./culling";
@@ -96,7 +100,36 @@ type Gesture =
       folder: string;
       started: boolean;
       next?: Point;
+    }
+  | {
+      kind: "link";
+      pointerId: number;
+      /** 拖线起点所在文件卡。 */
+      fromId: string;
+      /** 起点（来源卡右边缘中点）的世界坐标，拖动中保持不变。 */
+      fromPoint: Point;
+      folder: string;
     };
+
+interface LinkingPath {
+  /** 起点：来源卡右边缘中点的世界坐标。 */
+  from: Point;
+  /** 终点：指针的世界坐标。 */
+  to: Point;
+}
+
+interface LinkMenuState {
+  fromId: string;
+  toId: string;
+  /** 松手位置，相对 viewport 左上角。 */
+  x: number;
+  y: number;
+}
+
+/** 右键菜单：文件卡上是卡片操作，空白处是新建入口。 */
+type CanvasMenuState =
+  | { kind: "card"; id: string; x: number; y: number }
+  | { kind: "blank"; x: number; y: number };
 
 interface WheelGesture {
   dir: string;
@@ -149,6 +182,51 @@ function hasFilePayload(event: ReactDragEvent<HTMLElement>): boolean {
   return Array.from(event.dataTransfer.types).includes(FILE_DRAG_TYPE);
 }
 
+/**
+ * `elementFromPoint` 的兜底：直接按卡片的屏幕矩形判断指针落在哪张上。
+ *
+ * 拖线期间指针被连接点捕获，某些内核下命中测试会绕过卡片，返回浮层或空；
+ * 矩形判定不依赖绘制顺序，取 DOM 顺序最靠后（视觉最上层）的一张。
+ */
+function cardByRect(
+  clientX: number,
+  clientY: number,
+  fromId: string,
+): HTMLElement | null {
+  const world = document.querySelector("[data-canvas-world]");
+  if (!world) return null;
+  let hit: HTMLElement | null = null;
+  for (const card of Array.from(world.querySelectorAll<HTMLElement>(".node[data-id]"))) {
+    const id = card.dataset.id;
+    if (!id || id === fromId) continue;
+    if (card.classList.contains("note-card")) continue;
+    const rect = card.getBoundingClientRect();
+    if (
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      hit = card;
+    }
+  }
+  return hit;
+}
+
+/** 压在卡片上的浮层：落点不能穿透它们。 */
+const OVERLAY_SELECTOR =
+  ".project-map, .project-map-toggle, .board-foot, .unplaced-bar, .link-menu, .canvas-menu";
+
+/** 右键文件卡：目前只有「创建新版本」，其他操作等界面收敛后再加。 */
+const CARD_MENU_ITEMS = [{ key: "version", label: "创建新版本" }];
+
+/** 右键空白：三个新建入口，顺序按使用频率排。 */
+const BLANK_MENU_ITEMS = [
+  { key: "note", label: "新建便签" },
+  { key: "file", label: "新建文件" },
+  { key: "folder", label: "新建文件夹" },
+];
+
 export function CanvasView() {
   const folder = useWorkspace((state) => state.folder);
   const data = useWorkspace((state) => state.data);
@@ -160,10 +238,15 @@ export function CanvasView() {
   const clearRevealRequest = useWorkspace((state) => state.clearRevealRequest);
   const openFolder = useWorkspace((state) => state.openFolder);
   const select = useWorkspace((state) => state.select);
+  const setStatus = useWorkspace((state) => state.setStatus);
   const moveCard = useWorkspace((state) => state.moveCard);
   const moveFolderCard = useWorkspace((state) => state.moveFolderCard);
   const placeFile = useWorkspace((state) => state.placeFile);
   const openPreview = useWorkspace((state) => state.openPreview);
+  const openVersionDialog = useWorkspace((state) => state.openVersionDialog);
+  const openNoteDialog = useWorkspace((state) => state.openNoteDialog);
+  const openNewEntryDialog = useWorkspace((state) => state.openNewEntryDialog);
+  const addReference = useWorkspace((state) => state.addReference);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -176,10 +259,22 @@ export function CanvasView() {
   const [panning, setPanning] = useState(false);
   /** 侧栏文件正拖在画布上方：高亮落点反馈。 */
   const [receiving, setReceiving] = useState(false);
+  /** 正在从文件卡右边缘拖线：世界坐标的起点与当前指针位置。 */
+  const [linking, setLinking] = useState<LinkingPath | null>(null);
+  /** 松手后弹出的关系菜单；打开期间指针手势已结束。 */
+  const [linkMenu, setLinkMenu] = useState<LinkMenuState | null>(null);
+  /** 右键弹出的小菜单：文件卡上只有「创建新版本」，空白处是三个新建入口。 */
+  const [canvasMenu, setCanvasMenu] = useState<CanvasMenuState | null>(null);
 
   const gesture = useRef<Gesture | null>(null);
   const wheelGesture = useRef<WheelGesture | null>(null);
   const suppressClick = useRef<string | null>(null);
+  /** 拖线结束后补发的那次 click 不算选中；在 pointerup 之后的下一个任务清掉。 */
+  const linkClickGuard = useRef<string | null>(null);
+  /** 拖线时的高亮落点卡片：直接写 data-link-target，避免逐帧重渲染卡片。 */
+  const linkTargetEl = useRef<HTMLElement | null>(null);
+  const linkMenuRef = useRef<LinkMenuState | null>(null);
+  linkMenuRef.current = linkMenu;
 
   // 事件监听只注册一次，靠这个 ref 读最新的层/数据/导航锁。
   const latest = useRef({ folder, data, navigating });
@@ -326,6 +421,164 @@ export function CanvasView() {
     clearRevealRequest();
   }, [revealRequest, cam.revealBox, clearRevealRequest]);
 
+  /** 拖线落点：指针下的另一张文件卡。便签、文件夹、缺失文件与来源自己都不算。 */
+  const fileCardAt = useCallback(
+    (clientX: number, clientY: number, fromId: string): HTMLElement | null => {
+      const under = document.elementFromPoint(clientX, clientY);
+      // 浮层优先：压在卡片上的面板不能被穿透成落点。
+      if (under instanceof Element && under.closest(OVERLAY_SELECTOR)) {
+        return null;
+      }
+      const card =
+        (under instanceof Element
+          ? under.closest<HTMLElement>(".node[data-id]")
+          : null) ?? cardByRect(clientX, clientY, fromId);
+      const id = card?.dataset.id;
+      if (!card || !id || id === fromId) return null;
+      if (card.classList.contains("note-card")) return null;
+      const current = latest.current.data;
+      // 缺失文件既不能登记版本也不能成为参考资料，直接不作为落点。
+      if (!fileFor(current, id) || current.missing.includes(id)) return null;
+      return card;
+    },
+    [],
+  );
+
+  /** 落点高亮直接写 data-link-target：只在目标变化时动 DOM，不触发卡片重渲染。 */
+  const highlightLinkTarget = useCallback((card: HTMLElement | null) => {
+    if (linkTargetEl.current === card) return;
+    if (linkTargetEl.current) delete linkTargetEl.current.dataset.linkTarget;
+    linkTargetEl.current = card;
+    if (card) card.dataset.linkTarget = "";
+  }, []);
+
+  /** 把焦点交回某张卡片（关闭菜单、版本弹窗关闭后的落点）。 */
+  const focusCard = useCallback((id: string) => {
+    worldRef.current
+      ?.querySelector<HTMLElement>(`.node[data-id="${CSS.escape(id)}"]`)
+      ?.focus({ preventScroll: true });
+  }, []);
+
+  /** 取消进行中的拖线（Esc / 换层）：收回指针捕获，清掉虚线与高亮。 */
+  const cancelLink = useCallback(() => {
+    const current = gesture.current;
+    if (current?.kind === "link") {
+      try {
+        viewportRef.current?.releasePointerCapture(current.pointerId);
+      } catch {
+        // 指针没有被捕获，忽略。
+      }
+    }
+    gesture.current = null;
+    setLinking(null);
+    highlightLinkTarget(null);
+    linkClickGuard.current = null;
+  }, [highlightLinkTarget]);
+
+  /** 关闭关系菜单并把焦点还给来源卡（Esc / 点击外部 / 取消）。 */
+  const closeLinkMenu = useCallback(() => {
+    const menu = linkMenuRef.current;
+    if (!menu) return;
+    setLinkMenu(null);
+    focusCard(menu.fromId);
+  }, [focusCard]);
+
+  /** 右键：文件卡给卡片操作，空白处给三个新建入口，其余（文件夹/便签/浮层）不出菜单。 */
+  const onContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (linking) return;
+      const card = fileCardAt(event.clientX, event.clientY, "");
+      const id = card?.dataset.id;
+      const bounds = viewportRef.current?.getBoundingClientRect();
+      // 画布内一律压掉系统/运行时的默认右键菜单（dev 下会冒出「刷新/检查」）。
+      event.preventDefault();
+      if (!bounds) return;
+      // 拖拽可能留下文字选区，菜单里不该出现蓝色高亮。
+      window.getSelection()?.removeAllRanges();
+      setLinkMenu(null);
+
+      const x = event.clientX - bounds.left;
+      const y = event.clientY - bounds.top;
+      if (id) {
+        setCanvasMenu({ kind: "card", id, x, y });
+        return;
+      }
+
+      // 文件夹、便签与浮层（项目地图/缩放条/提示条）不算空白，不出新建菜单。
+      const under = document.elementFromPoint(event.clientX, event.clientY);
+      if (
+        under instanceof Element &&
+        (under.closest(".folder-card") ||
+          under.closest(".note-card") ||
+          under.closest(OVERLAY_SELECTOR))
+      ) {
+        setCanvasMenu(null);
+        return;
+      }
+      setCanvasMenu({ kind: "blank", x, y });
+    },
+    [fileCardAt, linking],
+  );
+
+  const closeCanvasMenu = useCallback(() => setCanvasMenu(null), []);
+
+  const pickCanvasMenu = useCallback(
+    (key: string) => {
+      const menu = canvasMenu;
+      if (!menu) return;
+      setCanvasMenu(null);
+      if (menu.kind === "card") {
+        if (key === "version") openVersionDialog(menu.id);
+        return;
+      }
+      if (key === "note") openNoteDialog();
+      else if (key === "file") openNewEntryDialog("file");
+      else if (key === "folder") openNewEntryDialog("folder");
+    },
+    [canvasMenu, openNewEntryDialog, openNoteDialog, openVersionDialog],
+  );
+
+  /** 菜单选择：版本关系复用现有弹窗，参考资料立即写入 store。 */
+  const pickLinkMenu = useCallback(
+    (choice: LinkMenuChoice) => {
+      const menu = linkMenuRef.current;
+      if (!menu) return;
+      setLinkMenu(null);
+      // 先把焦点交给来源卡：版本弹窗会记住打开时的焦点，关闭后自然回到这里。
+      focusCard(menu.fromId);
+      if (choice === "reference") {
+        addReference(menu.fromId, menu.toId);
+      } else if (choice === "version") {
+        openVersionDialog(menu.fromId, false, menu.toId);
+      }
+    },
+    [addReference, focusCard, openVersionDialog],
+  );
+
+  // 拖线进行中按 Esc 取消；菜单打开时由 LinkMenu 自己处理 Esc。
+  const linkingActive = linking !== null;
+  useEffect(() => {
+    if (!linkingActive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelLink();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    // 拖线跨越卡外的标题栏/侧栏时会顺带刷出文字选区，连线期间禁掉整页选择。
+    document.body.classList.add("is-linking");
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.classList.remove("is-linking");
+    };
+  }, [linkingActive, cancelLink]);
+
+  // 换层时收起右键菜单，避免它以旧坐标残留到另一张画布上。
+  useEffect(() => {
+    setCanvasMenu(null);
+  }, [folder]);
+
   // 空白拖动 = 平移相机；卡片/文件夹拖动 = 摆放。
   const finishGesture = useCallback(
     (event: PointerEvent, cancel: boolean) => {
@@ -340,6 +593,34 @@ export function CanvasView() {
           // 指针没有被捕获，忽略。
         }
         setPanning(false);
+        return;
+      }
+
+      if (current.kind === "link") {
+        setLinking(null);
+        highlightLinkTarget(null);
+        if (cancel) return;
+        const target = fileCardAt(event.clientX, event.clientY, current.fromId);
+        const toId = target?.dataset.id;
+        const bounds = viewportRef.current?.getBoundingClientRect();
+        if (!toId || !bounds) {
+          // 松手没落在可连的卡片上：给一句话，别让手势静默失败。
+          const under = document.elementFromPoint(event.clientX, event.clientY);
+          setStatus(
+            under instanceof Element && under.closest(".folder-card")
+              ? "文件夹不参与连线：请把虚线拖到另一张文件卡上。"
+              : "没有连上：请把虚线拖到另一张文件卡上（便签、文件夹与卡片自身都不算）。",
+          );
+          return;
+        }
+        // 拖拽沿途可能刷出文字选区，菜单里不该带蓝色高亮。
+        window.getSelection()?.removeAllRanges();
+        setLinkMenu({
+          fromId: current.fromId,
+          toId,
+          x: event.clientX - bounds.left,
+          y: event.clientY - bounds.top,
+        });
         return;
       }
 
@@ -359,7 +640,7 @@ export function CanvasView() {
         moveCard(current.folder, current.id, next);
       }
     },
-    [moveCard, moveFolderCard],
+    [fileCardAt, highlightLinkTarget, moveCard, moveFolderCard, setStatus],
   );
 
   useEffect(() => {
@@ -370,6 +651,24 @@ export function CanvasView() {
         gesture.current = null;
         setPanning(false);
         setDragPreview(null);
+        setLinking(null);
+        highlightLinkTarget(null);
+        return;
+      }
+
+      if (current.kind === "link") {
+        const bounds = viewportRef.current?.getBoundingClientRect();
+        if (!bounds) return;
+        setLinking({
+          from: current.fromPoint,
+          to: cam.viewPosition(
+            event.clientX - bounds.left,
+            event.clientY - bounds.top,
+          ),
+        });
+        highlightLinkTarget(
+          fileCardAt(event.clientX, event.clientY, current.fromId),
+        );
         return;
       }
 
@@ -396,8 +695,20 @@ export function CanvasView() {
       setDragPreview({ id: current.id, point: next });
     };
 
-    const onUp = (event: PointerEvent) => finishGesture(event, false);
-    const onCancel = (event: PointerEvent) => finishGesture(event, true);
+    const onUp = (event: PointerEvent) => {
+      // 补发的 click 在 pointerup 同一个任务里派发，下一个任务再解除拦截。
+      const guarded = linkClickGuard.current;
+      finishGesture(event, false);
+      if (guarded) {
+        window.setTimeout(() => {
+          if (linkClickGuard.current === guarded) linkClickGuard.current = null;
+        }, 0);
+      }
+    };
+    const onCancel = (event: PointerEvent) => {
+      linkClickGuard.current = null;
+      finishGesture(event, true);
+    };
 
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -407,7 +718,7 @@ export function CanvasView() {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
     };
-  }, [cam.applyCamera, finishGesture]);
+  }, [cam.applyCamera, cam.viewPosition, fileCardAt, finishGesture, highlightLinkTarget]);
 
   // 滚轮语义缩放：必须非 passive 才能 preventDefault。
   useEffect(() => {
@@ -487,6 +798,40 @@ export function CanvasView() {
     return folderPoint(index >= 0 ? index : 0);
   };
 
+  /**
+   * 连接点按下：开始拖线。事件已在连接点上 stopPropagation，
+   * 所以卡片拖动、画布平移与选中都不会被触发。
+   */
+  const startLink = useCallback(
+    (event: ReactPointerEvent<HTMLSpanElement>, fromId: string) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const currentFolder = latest.current.folder;
+      const point = latest.current.data.boards[currentFolder]?.[fromId];
+      if (!point) return;
+      const size =
+        sizesRef.current[fromId] ??
+        fallbackCardSize(fromId, latest.current.data);
+      const fromPoint = { x: point.x + size.width, y: point.y + size.height / 2 };
+      const bounds = viewportRef.current?.getBoundingClientRect();
+      gesture.current = {
+        kind: "link",
+        pointerId: event.pointerId,
+        fromId,
+        fromPoint,
+        folder: currentFolder,
+      };
+      linkClickGuard.current = fromId;
+      viewportRef.current?.setPointerCapture(event.pointerId);
+      setLinking({
+        from: fromPoint,
+        to: bounds
+          ? cam.viewPosition(event.clientX - bounds.left, event.clientY - bounds.top)
+          : fromPoint,
+      });
+    },
+    [cam.viewPosition],
+  );
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0) return;
     const target = event.target as HTMLElement;
@@ -533,6 +878,10 @@ export function CanvasView() {
   const onClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
 
+    // 拖线结束补发的 click 不选中卡片；连接点本身的点击也不选中。
+    if (linkClickGuard.current) return;
+    if (target.closest("[data-link-handle]")) return;
+
     const tile = target.closest<HTMLElement>(".folder-card[data-folder]");
     if (tile) {
       const id = tile.dataset.folder!;
@@ -554,9 +903,10 @@ export function CanvasView() {
     select(id, { detail: true });
   };
 
-  /** 双击文件卡片打开预览；便签与文件夹不参与。 */
+  /** 双击文件卡片打开预览；便签、文件夹与连线起点不参与。 */
   const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
+    if (target.closest("[data-link-handle]")) return;
     if (target.closest<HTMLElement>(".folder-card[data-folder]")) return;
     const card = target.closest<HTMLElement>(".node[data-id]");
     if (!card) return;
@@ -705,7 +1055,9 @@ export function CanvasView() {
     <>
       <div
         ref={viewportRef}
-        className={`viewport${panning ? " panning" : ""}${receiving ? " receiving" : ""}`}
+        className={`viewport${panning ? " panning" : ""}${receiving ? " receiving" : ""}${
+          linking ? " linking" : ""
+        }`}
         data-canvas-viewport=""
         tabIndex={0}
         aria-label="文件夹画布"
@@ -719,6 +1071,7 @@ export function CanvasView() {
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
+        onContextMenu={onContextMenu}
       >
         <div ref={worldRef} className="world" data-canvas-world="">
           <EdgeLayer boxes={boxes} data={data} selected={selected} />
@@ -783,6 +1136,7 @@ export function CanvasView() {
                     selected={selected === id}
                     caption={caption}
                     missing={missing}
+                    onLinkPointerDown={startLink}
                   />
                 );
               }
@@ -806,10 +1160,24 @@ export function CanvasView() {
                   edition={edition(data, id)}
                   label={routeLabel(data, id)}
                   missing={missing}
+                  onLinkPointerDown={startLink}
                 />
               );
             })}
           </div>
+
+          {/* 拖线预览：world 坐标系里的虚线，叠在卡片之上、不接收指针。 */}
+          {linking && (
+            <svg className="link-layer" aria-hidden="true">
+              <line
+                className="link-line"
+                x1={linking.from.x}
+                y1={linking.from.y}
+                x2={linking.to.x}
+                y2={linking.to.y}
+              />
+            </svg>
+          )}
         </div>
 
         {empty && (
@@ -822,7 +1190,36 @@ export function CanvasView() {
           </div>
         )}
 
-        <ProjectMap />
+        {/* 小地图的平移/定位复用同一份 applyCamera：夹紧 + 同步 world transform。 */}
+        <ProjectMap onCamera={cam.applyCamera} />
+        <UnplacedBar />
+
+        {linkMenu && (
+          <LinkMenu
+            x={linkMenu.x}
+            y={linkMenu.y}
+            fromName={nameFor(data, linkMenu.fromId)}
+            toName={nameFor(data, linkMenu.toId)}
+            toRegistered={Boolean(data.versions[linkMenu.toId])}
+            onPick={pickLinkMenu}
+            onDismiss={closeLinkMenu}
+          />
+        )}
+
+        {canvasMenu && (
+          <CanvasMenu
+            x={canvasMenu.x}
+            y={canvasMenu.y}
+            title={
+              canvasMenu.kind === "card"
+                ? `「${nameFor(data, canvasMenu.id)}」的操作`
+                : "新建"
+            }
+            items={canvasMenu.kind === "card" ? CARD_MENU_ITEMS : BLANK_MENU_ITEMS}
+            onPick={pickCanvasMenu}
+            onDismiss={closeCanvasMenu}
+          />
+        )}
       </div>
 
       <div className="board-foot">

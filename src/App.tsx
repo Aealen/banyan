@@ -13,6 +13,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { TitleBar } from "@/components/TitleBar";
 import { Toolbar } from "@/components/Toolbar";
 import { CanvasView } from "@/features/canvas/CanvasView";
+import { NewEntryDialogHost } from "@/features/canvas/NewEntryDialog";
 import { PlaceFileDialogHost } from "@/features/canvas/PlaceFileDialogHost";
 import { NoteDialogHost } from "@/features/notes";
 import { PreviewDialogHost } from "@/features/preview/PreviewDialog";
@@ -134,6 +135,7 @@ export default function App() {
 
       <VersionDialogHost />
       <NoteDialogHost />
+      <NewEntryDialogHost />
       <PlaceFileDialogHost />
       <PreviewDialogHost />
       <SearchDialog />

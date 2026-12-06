@@ -1,12 +1,15 @@
 /**
- * 项目层级地图 —— 画布左下角的浮动小面板。
+ * 项目地图 —— 画布左下角的浮动小面板，两种视图共用同一个壳：
  *
- * 显示从工作区根目录到当前目录的纵向路径链：
+ * 「层级」显示从工作区根目录到当前目录的纵向路径链：
  * - 每行一个目录，左侧竖向连接线 + 圆点标出层深；
  * - 当前目录绿色实心点 + 加粗，并带 aria-current="location"；
  * - 行尾绿色小圆点表示该层画布上已经放入了卡片；
  * - 点击任意祖先行调用 store.openFolder，沿用现有的层级过渡动画；
  *   当前行不重复跳转。
+ *
+ * 「地图」是当前层画布的缩微导览（Minimap.tsx），默认选中。
+ * 视图选择写 localStorage，折叠状态仍按原来的键单独记忆。
  *
  * 只在两层及以上时显示（根目录隐藏）；窄屏（≤900px）自动收成图标。
  * 面板挂在画布视口内，但会拦截自身的指针与滚轮事件，因此不影响画布的
@@ -19,14 +22,21 @@ import type {
 } from "react";
 import { MinusIcon } from "@/components/icons";
 import { childrenOf, folderName, folderTrail } from "@/lib/sample";
+import type { Camera } from "@/lib/workspace";
 import { useWorkspace } from "@/store/workspace";
+import { Minimap } from "./Minimap";
 import "./project-map.css";
 
-/** localStorage 只存折叠状态；隐私模式下读写失败时安静回退。 */
+/** 折叠状态沿用原来的键；隐私模式下读写失败时安静回退。 */
 const COLLAPSE_KEY = "banyan.project-map.collapsed";
+/** 视图选择（layer / map），缺省是地图。 */
+const VIEW_KEY = "banyan.project-map.view";
 /** 与 styles.css 的侧栏/详情断点保持一致。 */
 const NARROW_QUERY = "(max-width: 900px)";
 const LIST_ID = "project-map-list";
+const MAP_ID = "project-map-minimap";
+
+type MapView = "layer" | "map";
 
 /** 地图图标：三条层级 + 右侧节点，与现有线性图标同一笔触。 */
 function MapIcon({ className }: { className?: string }) {
@@ -66,6 +76,24 @@ function writeCollapsed(collapsed: boolean): void {
   }
 }
 
+/** 视图选择沿用折叠状态的读写写法：坏值一律回到默认的地图。 */
+function readView(): MapView {
+  if (typeof window === "undefined") return "map";
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === "layer" ? "layer" : "map";
+  } catch {
+    return "map";
+  }
+}
+
+function writeView(view: MapView): void {
+  try {
+    window.localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // 隐私模式/存储被禁用：只影响记忆，不影响本次交互。
+  }
+}
+
 /** 窄屏时强制收起，和侧栏/详情抽屉的断点一致。 */
 function useNarrowScreen(): boolean {
   const [narrow, setNarrow] = useState(
@@ -89,7 +117,12 @@ function useNarrowScreen(): boolean {
   return narrow;
 }
 
-export function ProjectMap() {
+export interface ProjectMapProps {
+  /** 地图视图的平移/定位走 useCamera 的 applyCamera，不直接改写 store 相机。 */
+  onCamera: (camera: Camera) => void;
+}
+
+export function ProjectMap({ onCamera }: ProjectMapProps) {
   const folder = useWorkspace((state) => state.folder);
   const data = useWorkspace((state) => state.data);
   const openFolder = useWorkspace((state) => state.openFolder);
@@ -99,6 +132,7 @@ export function ProjectMap() {
   /** 窄屏下的临时展开：不改写用户的桌面端折叠偏好。 */
   const [narrowOpen, setNarrowOpen] = useState(false);
   const collapsed = narrow ? !narrowOpen : storedCollapsed;
+  const [view, setView] = useState<MapView>(readView);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const focusAfterToggle = useRef(false);
@@ -117,6 +151,12 @@ export function ProjectMap() {
       writeCollapsed(next);
       return next;
     });
+  };
+
+  /** 切换视图并记住选择；两个按钮都是常见的双态开关语义。 */
+  const chooseView = (next: MapView) => {
+    setView(next);
+    writeView(next);
   };
 
   // 折叠/展开后把焦点交给新出现的控件，键盘操作不丢焦点。
@@ -201,12 +241,32 @@ export function ProjectMap() {
         <nav className="project-map" aria-label="项目地图">
           <div className="pm-head">
             <span className="pm-title">项目地图</span>
+            <div className="pm-view-switch" role="group" aria-label="项目地图视图">
+              <button
+                type="button"
+                className="pm-view-btn"
+                aria-pressed={view === "layer"}
+                title="按层级查看路径"
+                onClick={() => chooseView("layer")}
+              >
+                层级
+              </button>
+              <button
+                type="button"
+                className="pm-view-btn"
+                aria-pressed={view === "map"}
+                title="查看当前画布缩略图"
+                onClick={() => chooseView("map")}
+              >
+                地图
+              </button>
+            </div>
             <button
               type="button"
               className="pm-collapse"
               aria-label="收起项目地图"
               aria-expanded={true}
-              aria-controls={LIST_ID}
+              aria-controls={view === "map" ? MAP_ID : LIST_ID}
               title="收起项目地图"
               onClick={toggle}
             >
@@ -214,47 +274,53 @@ export function ProjectMap() {
             </button>
           </div>
 
-          <ol className="pm-list" id={LIST_ID} onKeyDown={onListKeyDown}>
-            {trail.map((dir, index) => {
-              const level = index + 1;
-              const name = folderName(dir);
-              const isCurrent = dir === folder;
-              const childCount = childrenOf(dir).length;
-              const board = data.boards[dir];
-              const hasCards = Boolean(board && Object.keys(board).length);
-              return (
-                <li className="pm-item" key={dir}>
-                  <button
-                    type="button"
-                    className="pm-row"
-                    data-folder={dir}
-                    data-level={level}
-                    aria-current={isCurrent ? "location" : undefined}
-                    title={`第 ${level} 层 · ${name}`}
-                    onClick={(event) => onRowClick(event, dir)}
-                  >
-                    <span className="pm-rail" aria-hidden="true">
-                      <span className="pm-dot" />
-                    </span>
-                    <span className="pm-name">{name}</span>
-                    <span className="pm-count">{childCount} 个目录</span>
-                    {hasCards && (
-                      <span
-                        className="pm-card"
-                        aria-hidden="true"
-                        title="已有卡片放入画布"
-                      />
-                    )}
-                    <span className="pm-sr">
-                      第 {level} 层
-                      {isCurrent ? "，当前目录" : ""}
-                      {hasCards ? "，已有卡片放入画布" : ""}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+          {view === "map" ? (
+            <div id={MAP_ID}>
+              <Minimap onCamera={onCamera} />
+            </div>
+          ) : (
+            <ol className="pm-list" id={LIST_ID} onKeyDown={onListKeyDown}>
+              {trail.map((dir, index) => {
+                const level = index + 1;
+                const name = folderName(dir);
+                const isCurrent = dir === folder;
+                const childCount = childrenOf(dir).length;
+                const board = data.boards[dir];
+                const hasCards = Boolean(board && Object.keys(board).length);
+                return (
+                  <li className="pm-item" key={dir}>
+                    <button
+                      type="button"
+                      className="pm-row"
+                      data-folder={dir}
+                      data-level={level}
+                      aria-current={isCurrent ? "location" : undefined}
+                      title={`第 ${level} 层 · ${name}`}
+                      onClick={(event) => onRowClick(event, dir)}
+                    >
+                      <span className="pm-rail" aria-hidden="true">
+                        <span className="pm-dot" />
+                      </span>
+                      <span className="pm-name">{name}</span>
+                      <span className="pm-count">{childCount} 个目录</span>
+                      {hasCards && (
+                        <span
+                          className="pm-card"
+                          aria-hidden="true"
+                          title="已有卡片放入画布"
+                        />
+                      )}
+                      <span className="pm-sr">
+                        第 {level} 层
+                        {isCurrent ? "，当前目录" : ""}
+                        {hasCards ? "，已有卡片放入画布" : ""}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
         </nav>
       )}
     </div>

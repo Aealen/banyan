@@ -1,6 +1,7 @@
 //! 版衍应用入口：注册插件、数据库状态与前端可调用的命令。
 
 mod commands;
+mod creator;
 mod preview;
 mod scanner;
 mod store;
@@ -39,6 +40,7 @@ pub fn run() {
             commands::open_in_system,
             commands::pick_directory,
             commands::duplicate_file,
+            commands::create_entry,
             commands::read_file_base64,
             commands::read_text_preview,
         ])

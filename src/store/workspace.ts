@@ -52,12 +52,16 @@ import {
 } from "@/lib/fsEvents";
 import type { FsBatch } from "@/lib/fsEvents";
 import {
+  AUTO_PLACE_LIMIT,
   fileFor,
+  filesOf,
   hasCard,
   latestVersionId,
+  nameFor,
   pathFor,
   routeFor,
   routeLabel,
+  unplacedFiles,
   versionFor,
 } from "@/lib/workspace";
 import type { Camera, FileEntry, Note, Point, WorkspaceData } from "@/lib/workspace";
@@ -90,11 +94,21 @@ export type WorkspaceDialog =
       kind: "version";
       targetId: string;
       fork: boolean;
+      /** 拖线建关系时预选的「登记为新版的文件」，直接选中该候选。 */
+      existingId?: string;
       trigger: HTMLElement | null;
     }
   | { kind: "mark"; targetId: string; trigger: HTMLElement | null }
   | { kind: "note"; noteId: string | null; trigger: HTMLElement | null }
-  | { kind: "place"; trigger: HTMLElement | null };
+  | { kind: "place"; trigger: HTMLElement | null }
+  | {
+      kind: "newEntry";
+      entryKind: NewEntryKind;
+      trigger: HTMLElement | null;
+    };
+
+/** 新建条目的类型：空文件（默认补 .txt）或文件夹。 */
+export type NewEntryKind = "file" | "folder";
 
 export interface UndoEntry {
   data: WorkspaceData;
@@ -193,12 +207,18 @@ interface WorkspaceState {
   /** 拖动子文件夹卡片：写入 data.folderBoards[folder][child]，并进撤销栈。 */
   moveFolderCard: (folder: string, child: string, point: Point) => void;
 
-  /** 新建修订版 / 基于此版另开方案弹窗。 */
-  openVersionDialog: (targetId: string, fork?: boolean) => void;
+  /** 新建修订版 / 基于此版另开方案弹窗；existingId 可预选「选用已有文件」。 */
+  openVersionDialog: (targetId: string, fork?: boolean, existingId?: string) => void;
+  /** 拖线建关系：把 from 记为 to 的参考资料；同向重复时只提示不重复加。 */
+  addReference: (from: string, to: string) => void;
   /** 添加/编辑标记弹窗。 */
   openMarkDialog: (targetId: string) => void;
   /** 添加/编辑便签弹窗；不传 noteId 为新增。 */
   openNoteDialog: (noteId?: string) => void;
+  /** 在磁盘上新建空文件或文件夹的弹窗（画布右键空白）。 */
+  openNewEntryDialog: (entryKind: NewEntryKind) => void;
+  /** 按弹窗里填的名字在磁盘上创建；成功返回 null，失败返回可展示的错误文案。 */
+  createEntry: (name: string) => Promise<string | null>;
   /** 打开「放入文件」弹窗：只列出尚未在当前层画布上的文件。 */
   openPlaceDialog: () => void;
   /**
@@ -206,6 +226,8 @@ interface WorkspaceState {
    * 已在画布上的文件不重复放入，改为定位并选中。
    */
   placeFile: (id: string, point?: Point) => void;
+  /** 把当前层所有未放入的直属文件一次性放入画布（进撤销栈）。 */
+  placeAllInFolder: () => void;
   /** 关闭当前弹窗并把焦点还给触发按钮。 */
   closeDialog: () => void;
   /** 打开文件预览模态；便签与不存在的节点会被忽略。 */
@@ -329,10 +351,45 @@ function boardOrigin(state: Pick<WorkspaceState, "cameras" | "folder">): Point {
   };
 }
 
+/**
+ * 进入或刷新一层时，自动把该层直属文件铺到画布上。
+ *
+ * 只补「尚未放入画布」且「没有被用户移出过」的文件；单层直属文件超过
+ * AUTO_PLACE_LIMIT 时整层不自动放入，交给画布上的提示条处理。
+ * 已存在卡片的坐标不动，也不负责撤销栈与选中（调用方用纯 set 合入）。
+ */
+function autoPlaceBoard(
+  data: WorkspaceData,
+  dir: string,
+  origin: Point,
+): WorkspaceData {
+  const direct = filesOf(data, dir);
+  if (direct.length === 0 || direct.length > AUTO_PLACE_LIMIT) return data;
+  const pending = unplacedFiles(data, dir);
+  if (pending.length === 0) return data;
+
+  // 每放下一张卡就更新一次 data，下一张的 freePosition 才能避开它。
+  let next = data;
+  for (const file of pending) {
+    const positions = { ...(next.boards[dir] ?? {}) };
+    positions[file.id] = freePosition(next, dir, file.id, origin);
+    next = { ...next, boards: { ...next.boards, [dir]: positions } };
+  }
+  return next;
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
   return String(error);
+}
+
+/** 当前层目录的绝对路径：项目根 + 目录链；统一用 `/` 连接，Rust 端会规范化。 */
+function absoluteDirPath(rootPath: string, folder: string): string {
+  const trail = folderTrail(folder)
+    .slice(1)
+    .map((dir) => folderName(dir));
+  return [rootPath.replace(/[\\/]+$/, ""), ...trail].join("/");
 }
 
 // ---------------------------------------------------------------- 目录树维护
@@ -472,13 +529,18 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
           files: tree.files,
         };
         data.missing = computeMissing(data);
+        const folder = resolveFolder(tree, current.folder);
         set({
           // 盘符/目录大小写修正不换项目记录，只更新展示路径。
           projectId: current.projectId,
           projectName: name,
           rootPath: displayRoot,
-          data,
-          folder: resolveFolder(tree, current.folder),
+          data: autoPlaceBoard(
+            data,
+            folder,
+            boardOrigin({ cameras: current.cameras, folder }),
+          ),
+          folder,
           selected: resolveSelected(data, current.selected),
           busy: false,
           notice,
@@ -493,7 +555,11 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         projectId: root,
         projectName: name,
         rootPath: displayRoot,
-        data: emptyWorkspaceData(tree.files),
+        data: autoPlaceBoard(
+          emptyWorkspaceData(tree.files),
+          "root",
+          boardOrigin({ cameras: {}, folder: "root" }),
+        ),
         folder: "root",
         selected: null,
         selections: {},
@@ -586,6 +652,13 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       // 启动对账：画布/版本仍引用、但磁盘上已经没有的文件标记为缺失。
       data.missing = computeMissing(data);
       const folder = saved ? resolveFolder(tree, saved.folder) : "root";
+      const cameras = saved?.cameras ?? {};
+      // 恢复后把当前层的直属文件补进画布（用户移出过的不再自动回来）。
+      const restoredData = autoPlaceBoard(
+        data,
+        folder,
+        boardOrigin({ cameras, folder }),
+      );
       const name = displayNameOf(resolvedRoot);
       const slowScan = describeSlowScan(
         scan.entries.length,
@@ -599,11 +672,11 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         projectId: root,
         projectName: name,
         rootPath: resolvedRoot,
-        data,
+        data: restoredData,
         folder,
         selected: resolveSelected(data, saved?.selected ?? null),
         selections: {},
-        cameras: saved?.cameras ?? {},
+        cameras,
         // 重启后恢复上次的视图与目录树展开状态；旧数据没有这些字段时回退。
         expanded: resolveExpanded(tree, saved?.expanded ?? [], folder),
         view: saved?.view ?? "list",
@@ -667,6 +740,12 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       const data: WorkspaceData = { ...current.data, files: tree.files };
       data.missing = computeMissing(data);
       const folder = resolveFolder(tree, current.folder);
+      // 刷新可能带回新文件：补进当前层画布（移出名单与超限层除外）。
+      const nextData = autoPlaceBoard(
+        data,
+        folder,
+        boardOrigin({ cameras: current.cameras, folder }),
+      );
       const slowScan = describeSlowScan(
         result.entries.length,
         result.elapsed_ms,
@@ -678,9 +757,9 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         projectId: state.projectId,
         projectName: displayNameOf(resolvedRoot),
         rootPath: resolvedRoot,
-        data,
+        data: nextData,
         folder,
-        selected: resolveSelected(data, current.selected),
+        selected: resolveSelected(nextData, current.selected),
         expanded: resolveExpanded(tree, current.expanded, folder),
         busy: false,
         notice:
@@ -791,8 +870,15 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     const folder = folders[state.folder] ? state.folder : "root";
     const expanded = state.expanded.filter((dir) => Boolean(folders[dir]));
 
+    // 监听带回的新文件也自动补进当前层画布（移出名单与超限层除外）。
+    const placedData = autoPlaceBoard(
+      { ...data, missing },
+      folder,
+      boardOrigin({ cameras: state.cameras, folder }),
+    );
+
     set({
-      data: { ...data, missing },
+      data: placedData,
       selected,
       folder,
       expanded,
@@ -838,7 +924,15 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       const cameras = { ...current.cameras };
       if (returnPoint) delete cameras[dir];
 
+      // 进入该层时自动铺开直属文件；用户主动移出过的文件不会回来。
+      const data = autoPlaceBoard(
+        current.data,
+        dir,
+        boardOrigin({ cameras, folder: dir }),
+      );
+
       set({
+        data,
         folder: dir,
         selections: { ...current.selections, [previous]: current.selected },
         selected,
@@ -986,7 +1080,7 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     set({ ...withUndo(state, data), status: "已调整文件夹位置。" });
   },
 
-  openVersionDialog: (targetId, fork = false) => {
+  openVersionDialog: (targetId, fork = false, existingId) => {
     const state = get();
     if (!fileFor(state.data, targetId)) return;
     const version = versionFor(state.data, targetId);
@@ -1003,8 +1097,28 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         kind: "version",
         targetId,
         fork,
+        ...(existingId ? { existingId } : {}),
         trigger: activeTrigger(),
       },
+    });
+  },
+
+  /** 拖线建关系：两端都必须是工作区里存在的文件，同向重复只提示。 */
+  addReference: (from, to) => {
+    const state = get();
+    if (from === to) return;
+    if (!fileFor(state.data, from) || !fileFor(state.data, to)) return;
+    if (state.data.references.some((item) => item.from === from && item.to === to)) {
+      set({ status: "这两份文件已经关联过。" });
+      return;
+    }
+    const data: WorkspaceData = {
+      ...state.data,
+      references: [...state.data.references, { from, to }],
+    };
+    set({
+      ...withUndo(state, data),
+      status: `已记为「${nameFor(state.data, from)}」是「${nameFor(state.data, to)}」的参考资料。`,
     });
   },
 
@@ -1025,6 +1139,42 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
 
   openPlaceDialog: () =>
     set({ dialog: { kind: "place", trigger: activeTrigger() } }),
+
+  openNewEntryDialog: (entryKind) =>
+    set({ dialog: { kind: "newEntry", entryKind, trigger: activeTrigger() } }),
+
+  createEntry: async (name) => {
+    const state = get();
+    const entryKind =
+      state.dialog?.kind === "newEntry" ? state.dialog.entryKind : "file";
+    if (state.projectId === null) {
+      return "示例工作区不写磁盘：接入真实目录后才能新建文件或文件夹。";
+    }
+    if (!isTauriRuntime()) return BROWSER_NOTICE;
+
+    const dir = absoluteDirPath(state.rootPath, state.folder);
+    set({ busy: true });
+    try {
+      const created = await invoke<string>("create_entry", {
+        dir,
+        name,
+        kind: entryKind,
+      });
+      const finalName = created.split(/[\\/]/).pop() ?? name.trim();
+      set({ busy: false, dialog: null });
+      // 重新对账让新条目立刻出现在侧栏与画布上，不依赖监听事件是否及时到达。
+      await get().refreshWorkspace();
+      set({
+        status: `已在「${folderName(state.folder)}」新建${
+          entryKind === "folder" ? "文件夹" : "文件"
+        }「${finalName}」。`,
+      });
+      return null;
+    } catch (error) {
+      set({ busy: false });
+      return `新建失败：${errorMessage(error)}`;
+    }
+  },
 
   placeFile: (id, point) => {
     const state = get();
@@ -1060,6 +1210,8 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       ...withUndo(state, {
         ...state.data,
         boards: { ...state.data.boards, [folder]: positions },
+        // 显式放入即撤销「移出画布」的标记，后续自动放入不再跳过它。
+        dismissed: state.data.dismissed.filter((item) => item !== id),
       }),
       ...(closing ? { dialog: null } : {}),
       selected: id,
@@ -1069,6 +1221,30 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       status: `已将「${file.name}」放入「${folderName(folder)}」。文件仍保留在原目录。`,
     });
     restoreFocus(closing?.trigger ?? null);
+  },
+
+  placeAllInFolder: () => {
+    const state = get();
+    const folder = state.folder;
+    const pending = unplacedFiles(state.data, folder);
+    if (pending.length === 0) return;
+
+    // 一次铺开整层：每放下一张就更新 data，后续 freePosition 才能避开它。
+    let data = state.data;
+    const origin = boardOrigin(state);
+    for (const file of pending) {
+      const positions = { ...(data.boards[folder] ?? {}) };
+      positions[file.id] = freePosition(data, folder, file.id, origin);
+      data = { ...data, boards: { ...data.boards, [folder]: positions } };
+    }
+
+    const placed = new Set(pending.map((file) => file.id));
+    data = { ...data, dismissed: data.dismissed.filter((id) => !placed.has(id)) };
+
+    set({
+      ...withUndo(state, data),
+      status: `已把本层 ${pending.length} 个文件放入画布。`,
+    });
   },
 
   closeDialog: () => {
@@ -1207,6 +1383,10 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       ...state.data,
       boards: { ...state.data.boards, [state.folder]: positions },
       notes,
+      // 文件卡片被主动移出：记入名单，之后自动铺开时不再把它放回来。
+      ...(isNote
+        ? {}
+        : { dismissed: [...new Set([...state.data.dismissed, id])] }),
     };
     // 卡片移出后不再引用这份文件，缺失标记随之清掉。
     data.missing = computeMissing(data);

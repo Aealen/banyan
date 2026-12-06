@@ -99,8 +99,8 @@ function remapBoards(
  * 重命名跟随：把工作区里所有引用旧路径的键/值迁到新路径。
  *
  * 覆盖 boards、folderBoards、versions（含 source）、routes（family）、notes
- * （target / dir）、references、marks、adopted 与 missing；文件清单本身由随后的
- * stat 结果更新，这里只改 id 与所在目录。
+ * （target / dir）、references、marks、adopted、missing 与 dismissed；文件清单
+ * 本身由随后的 stat 结果更新，这里只改 id 与所在目录。
  */
 export function migrateWorkspacePaths(
   data: WorkspaceData,
@@ -151,6 +151,9 @@ export function migrateWorkspacePaths(
     })),
     missing: Array.from(
       new Set(data.missing.map((id) => remapRelPath(id, from, to))),
+    ),
+    dismissed: Array.from(
+      new Set(data.dismissed.map((id) => remapRelPath(id, from, to))),
     ),
   };
 }

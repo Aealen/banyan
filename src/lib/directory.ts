@@ -6,7 +6,8 @@
  *   （如 `02 业务方案/业务方案_初稿.docx`），持久化后可按路径重新对上卡片；
  * - 版本关系、方案、标记等全部由用户显式建立，接入时一律为空，不做任何推断；
  * - 只有 boards / folderBoards / versions / routes / notes / marks / adopted /
- *   references / cameras / folder / selected 进库，files 每次启动重新扫描。
+ *   references / missing / dismissed / cameras / folder / selected 进库，
+ *   files 每次启动重新扫描。
  */
 import type { FolderMeta } from "./sample";
 import type {
@@ -339,6 +340,7 @@ export function emptyWorkspaceData(files: FileEntry[]): WorkspaceData {
     adopted: {},
     references: [],
     missing: [],
+    dismissed: [],
   };
 }
 
@@ -359,6 +361,11 @@ export interface PersistedWorkspace {
   references: Reference[];
   /** 磁盘上缺失、但画布仍然引用的文件 id；文件回来后自动复原。 */
   missing: string[];
+  /**
+   * 用户主动移出画布的文件 id；旧快照没有该字段时按空数组处理。
+   * 自动放入会跳过这些文件，显式放入后从名单移除。
+   */
+  dismissed: string[];
   cameras: Record<string, Camera>;
   folder: string;
   selected: string | null;
@@ -390,6 +397,7 @@ export function snapshotWorkspace(source: SnapshotSource): string {
     adopted: source.data.adopted,
     references: source.data.references,
     missing: source.data.missing,
+    dismissed: source.data.dismissed,
     cameras: source.cameras,
     folder: source.folder,
     selected: source.selected,
@@ -503,6 +511,7 @@ export function parseWorkspaceState(json: string): PersistedWorkspace | null {
     adopted: asStringMap(raw.adopted),
     references: asReferences(raw.references),
     missing: asStringList(raw.missing),
+    dismissed: asStringList(raw.dismissed),
     cameras: asCameras(raw.cameras),
     folder: typeof raw.folder === "string" ? raw.folder : "root",
     selected: typeof raw.selected === "string" ? raw.selected : null,
@@ -527,6 +536,7 @@ export function mergeRestoredData(
     adopted: saved.adopted,
     references: saved.references,
     missing: saved.missing,
+    dismissed: saved.dismissed,
   };
 }
 

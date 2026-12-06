@@ -79,6 +79,12 @@ export interface WorkspaceData {
    * 卡片灰显提示「文件已缺失」，文件回来后自动移出；随状态持久化。
    */
   missing: string[];
+  /**
+   * 用户主动「移出画布」过的文件 id。
+   * 进入目录时自动放入直属文件，但这份名单里的文件不再自动回到画布；
+   * 显式放入或「全部放入」时从名单中移除；随状态持久化。
+   */
+  dismissed: string[];
 }
 
 export function fileFor(data: WorkspaceData, id: string | null | undefined): FileEntry | null {
@@ -157,6 +163,22 @@ export function pathFor(file: FileEntry, root: string): string {
 /** 文件是否已经放在当前层的画布上。 */
 export function hasCard(data: WorkspaceData, folder: string, id: string): boolean {
   return Boolean(data.boards[folder]?.[id]);
+}
+
+/**
+ * 单层直属文件超过这个数量时不再自动放入画布，改为在画布上提示用户。
+ * 避免一次铺开几十张卡片把相机视野塞满。
+ */
+export const AUTO_PLACE_LIMIT = 30;
+
+/**
+ * 当前层尚未放入画布、且不是用户主动移出的直属文件。
+ * 卡片是否已在画布上复用 `hasCard` 判断。
+ */
+export function unplacedFiles(data: WorkspaceData, dir: string): FileEntry[] {
+  return filesOf(data, dir).filter(
+    (file) => !hasCard(data, dir, file.id) && !data.dismissed.includes(file.id),
+  );
 }
 
 /** 侧栏 → 画布拖拽时携带的文件 id（与原型一致）。 */

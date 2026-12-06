@@ -1733,6 +1733,13 @@
     font-size: var(--small);
   }
 
+  .dialog .form-note {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: var(--small);
+    line-height: 1.5;
+  }
+
   .dialog-actions {
     display: flex;
     justify-content: flex-end;

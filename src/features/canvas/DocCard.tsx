@@ -4,10 +4,41 @@
  * - reference：只是引用的文件，显示文件名、类型与来源。
  *
  * 卡片是一个 `<button>`，拖动由 CanvasView 的指针事件处理；原地松开才选中。
+ * 文件卡右边缘中部另有一个连线起点（`data-link-handle`），按下时
+ * stopPropagation 并交给 CanvasView 开始拖线建关系；它不参与拖动与选中。
  */
 import { memo } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { FileIcon } from "@/components/icons";
 import type { FileEntry, Point, Route, Version } from "@/lib/workspace";
+
+/**
+ * 连线起点：悬浮/选中时显露的小圆点，不接收键盘焦点。
+ *
+ * pointerdown 在这里就 stopPropagation：不进入卡片拖动、画布平移或选中；
+ * 真正的拖线手势由 CanvasView 通过 `onLinkPointerDown` 接管。
+ */
+function LinkHandle({
+  id,
+  onLinkPointerDown,
+}: {
+  id: string;
+  onLinkPointerDown?: (event: ReactPointerEvent<HTMLSpanElement>, id: string) => void;
+}) {
+  return (
+    <span
+      className="link-handle"
+      data-link-handle=""
+      title="拖到另一张卡上建立关系"
+      aria-hidden="true"
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        onLinkPointerDown?.(event, id);
+      }}
+      onClick={(event) => event.stopPropagation()}
+    />
+  );
+}
 
 interface BaseProps {
   id: string;
@@ -16,6 +47,8 @@ interface BaseProps {
   selected: boolean;
   /** 文件已在磁盘上消失：卡片灰显并提示「文件已缺失」。 */
   missing?: boolean;
+  /** 连接点按下：由 CanvasView 开始拖线（事件已在连接点上 stopPropagation）。 */
+  onLinkPointerDown?: (event: ReactPointerEvent<HTMLSpanElement>, id: string) => void;
 }
 
 export interface VersionCardProps extends BaseProps {
@@ -65,6 +98,9 @@ export const DocCard = memo(function DocCard(props: DocCardProps) {
           <span className="rm">{props.caption}</span>
         </span>
         {missing && <span className="missing-tag">文件已缺失</span>}
+        {!missing && (
+          <LinkHandle id={id} onLinkPointerDown={props.onLinkPointerDown} />
+        )}
       </button>
     );
   }
@@ -114,6 +150,9 @@ export const DocCard = memo(function DocCard(props: DocCardProps) {
           )}
         </span>
       </span>
+      {!missing && (
+        <LinkHandle id={id} onLinkPointerDown={props.onLinkPointerDown} />
+      )}
     </button>
   );
 });

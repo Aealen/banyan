@@ -43,16 +43,19 @@ pub fn remember_root(state: &ProjectRootState, root: &str) -> Result<(), String>
     Ok(())
 }
 
+/// 取出已记住的项目根；还没打开项目时报错。
+fn current_root(state: &ProjectRootState) -> Result<PathBuf, String> {
+    let slot = state
+        .0
+        .lock()
+        .map_err(|_| "项目根状态异常（锁中毒）".to_string())?;
+    slot.clone()
+        .ok_or_else(|| "尚未打开项目目录，无法操作文件。".to_string())
+}
+
 /// 把请求路径解析成根目录内的规范文件路径；越界、缺失、非文件都拒绝。
 fn resolve_in_root(state: &ProjectRootState, path: &str) -> Result<PathBuf, String> {
-    let root = {
-        let slot = state
-            .0
-            .lock()
-            .map_err(|_| "项目根状态异常（锁中毒）".to_string())?;
-        slot.clone()
-            .ok_or_else(|| "尚未打开项目目录，无法预览文件。".to_string())?
-    };
+    let root = current_root(state)?;
 
     let trimmed = path.trim();
     if trimmed.is_empty() {
@@ -74,6 +77,35 @@ fn resolve_in_root(state: &ProjectRootState, path: &str) -> Result<PathBuf, Stri
     }
     if !canonical.is_file() {
         return Err(format!("目标不是文件：{trimmed}"));
+    }
+    Ok(canonical)
+}
+
+/// 把请求路径解析成根目录内的规范目录路径；越界、缺失、非目录都拒绝。
+///
+/// 新建条目前用它收敛目标目录，保证不会写到项目根之外。
+pub fn resolve_dir_in_root(state: &ProjectRootState, path: &str) -> Result<PathBuf, String> {
+    let root = current_root(state)?;
+
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("目标目录为空。".to_string());
+    }
+
+    let candidate = Path::new(trimmed);
+    if !candidate.is_absolute() {
+        return Err(format!("目标目录必须是绝对路径：{trimmed}"));
+    }
+
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|_| format!("目录不存在或无法访问：{trimmed}"))?;
+
+    if !canonical.starts_with(&root) {
+        return Err("拒绝在项目目录之外新建条目。".to_string());
+    }
+    if !canonical.is_dir() {
+        return Err(format!("目标不是目录：{trimmed}"));
     }
     Ok(canonical)
 }
@@ -247,5 +279,30 @@ mod tests {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         );
         assert_eq!(mime_for(Path::new("a.zip")), "application/octet-stream");
+    }
+
+    /// 新建条目前的目标目录校验：只放行项目根内的既有目录。
+    #[test]
+    fn resolves_directory_only_inside_root() {
+        let root = temp_dir("dir-root");
+        let sub = root.join("资料");
+        fs::create_dir_all(&sub).unwrap();
+        let state = state_for(&root);
+
+        let resolved = resolve_dir_in_root(&state, &sub.to_string_lossy()).unwrap();
+        assert!(resolved.is_dir());
+        assert!(resolved.starts_with(root.canonicalize().unwrap()));
+
+        // 根之外的目录
+        assert!(resolve_dir_in_root(&state, &std::env::temp_dir().to_string_lossy()).is_err());
+        // 不存在的目录
+        let missing = root.join("不存在");
+        assert!(resolve_dir_in_root(&state, &missing.to_string_lossy()).is_err());
+        // 文件不是目录
+        let file = root.join("a.txt");
+        fs::write(&file, b"x").unwrap();
+        assert!(resolve_dir_in_root(&state, &file.to_string_lossy()).is_err());
+
+        fs::remove_dir_all(&root).ok();
     }
 }

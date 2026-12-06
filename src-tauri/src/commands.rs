@@ -7,6 +7,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::creator;
 use crate::preview::{self, Base64Payload, ProjectRootState};
 use crate::scanner::{self, Entry, ScanDiff, ScanResult};
 use crate::store::{self, DbState, ProjectState};
@@ -163,6 +164,23 @@ pub fn open_in_system(path: String, app: AppHandle) -> Result<(), String> {
     app.opener()
         .open_path(path, None::<&str>)
         .map_err(|err| format!("调用系统程序打开失败：{err}"))
+}
+
+/// 在项目目录内新建空文件或文件夹，返回创建后的绝对路径。
+///
+/// `dir` 是目标目录的绝对路径，先用 `resolve_dir_in_root` 收敛到项目根内；
+/// `name` 只是名字，不能带路径分隔符；同名时追加全角序号，不覆盖已有内容。
+#[tauri::command]
+pub fn create_entry(
+    dir: String,
+    name: String,
+    kind: String,
+    preview_root: State<'_, ProjectRootState>,
+) -> Result<String, String> {
+    let parent = preview::resolve_dir_in_root(&preview_root, &dir)?;
+    let entry_kind = creator::EntryKind::parse(&kind)?;
+    let created = creator::create(&parent, &name, entry_kind)?;
+    Ok(created.to_string_lossy().into_owned())
 }
 
 /// 把源文件复制到它所在的目录，返回新文件的绝对路径。

@@ -27,7 +27,20 @@ export function VersionDialog({ dialog }: { dialog: VersionDialogState }) {
   const createVersion = useWorkspace((state) => state.createVersion);
   const closeDialog = useWorkspace((state) => state.closeDialog);
 
-  const [method, setMethod] = useState<VersionMethod>("copy");
+  // 拖线建关系带过来的目标文件：直接预选「选用已有文件」并选中它。
+  const candidates = versionCandidates(data, dialog.targetId);
+  const presetExisting =
+    dialog.existingId && candidates.some((item) => item.id === dialog.existingId)
+      ? dialog.existingId
+      : "";
+  // 拖过来的文件不可用（例如已经登记过版本）：不能静默回落到「复制一份」，
+  // 否则用户以为在登记关系，实际却复制出一个新文件。保持 existing 模式并说明原因。
+  const unusableExisting =
+    dialog.existingId && !presetExisting ? dialog.existingId : "";
+
+  const [method, setMethod] = useState<VersionMethod>(
+    dialog.existingId ? "existing" : "copy",
+  );
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
@@ -40,7 +53,6 @@ export function VersionDialog({ dialog }: { dialog: VersionDialogState }) {
   }, []);
 
   const file = fileFor(data, dialog.targetId);
-  const candidates = versionCandidates(data, dialog.targetId);
 
   if (!file) return null;
 
@@ -127,7 +139,7 @@ export function VersionDialog({ dialog }: { dialog: VersionDialogState }) {
           <option value="copy">
             {projectId === null ? "创建一份示例副本" : "复制一份文件"}
           </option>
-          {candidates.length > 0 && (
+          {(candidates.length > 0 || unusableExisting) && (
             <option value="existing">选用已有文件</option>
           )}
         </select>
@@ -139,13 +151,19 @@ export function VersionDialog({ dialog }: { dialog: VersionDialogState }) {
         </p>
 
         <div id="existingChoice" hidden={method !== "existing"}>
+          {unusableExisting && (
+            <p className="form-note" role="status">
+              「{fileFor(data, unusableExisting)?.name ?? "这份文件"}
+              」已经登记过版本，不能作为这次修订的目标；请另外选一份文件，或改用参考资料关系。
+            </p>
+          )}
           <label htmlFor="existingFile">登记为新版的文件</label>
           <select
             id="existingFile"
             name="existing"
             disabled={method !== "existing"}
             required={method === "existing"}
-            defaultValue=""
+            defaultValue={presetExisting}
           >
             <option value="">选择一份文件</option>
             {candidates.map((item) => (

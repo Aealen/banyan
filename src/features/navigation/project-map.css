@@ -1,8 +1,9 @@
 /**
- * 项目层级地图样式。
+ * 项目地图样式。
  *
  * 浮在画布视口左下角：毛玻璃面板沿用 :root 的表面/边框/阴影 token，
  * 不引入第二套配色。窄屏（≤900px）由组件自动折叠成圆形图标。
+ * 两种视图共用面板：层级是路径链，地图是当前层画布的缩微图。
  */
 
 .project-map-slot {
@@ -100,6 +101,108 @@
 .pm-collapse .ic {
   width: 14px;
   height: 14px;
+}
+
+/* 头部的「层级 / 地图」双态切换 */
+.pm-view-switch {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--hover);
+}
+
+.pm-view-btn {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.5;
+  color: var(--muted);
+  transition: background var(--motion) var(--ease), color var(--motion) var(--ease),
+    box-shadow var(--motion) var(--ease);
+}
+
+.pm-view-btn:hover {
+  color: var(--fg);
+}
+
+.pm-view-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 650;
+  box-shadow: var(--elev-xs);
+}
+
+/* ---------------------------------------------------------- 地图视图（Minimap） */
+
+/* 3:2 固定比例，宽度跟随面板内容区一起伸缩；边框与底色挂在外框上。 */
+.pm-minimap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--canvas);
+  transition: border-color var(--motion) var(--ease);
+}
+
+.pm-minimap-empty {
+  margin: 0;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: var(--small);
+  text-align: center;
+}
+
+.pm-minimap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.pm-minimap-svg.dragging {
+  cursor: grabbing;
+}
+
+/* 节点只配色，不显示文字；描边宽度用 non-scaling-stroke 保持屏幕像素。 */
+.pm-mini-node {
+  stroke-width: 1;
+}
+
+.pm-mini-node.folder {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-opacity: 0.45;
+}
+
+.pm-mini-node.file {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+}
+
+.pm-mini-node.note {
+  fill: var(--warm-soft);
+  stroke: var(--warm-border);
+}
+
+/* 已登记版本：主色描边加粗一点。 */
+.pm-mini-node.registered {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+/* 当前视野框，画在所有节点之上。 */
+.pm-mini-view {
+  fill: rgba(37, 99, 73, 0.1);
+  stroke: var(--accent);
+  stroke-width: 1.5;
 }
 
 .pm-list {

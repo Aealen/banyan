@@ -152,6 +152,7 @@ export function createSampleData(organized: boolean): WorkspaceData {
     adopted: {},
     references: [],
     missing: [],
+    dismissed: [],
   };
 
   if (organized) {
