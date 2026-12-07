@@ -1,6 +1,7 @@
 /**
- * 文件卡片（原型 `renderCards` 的两种形态）：
- * - version：已登记为版本的文档，显示方案名、版次、采用徽标与修改说明；
+ * 文件卡片（两种形态）：
+ * - version：已登记为版本的文档，显示类型/版次/采用、业务标题、真实文件名、
+ *   修改说明与方案日期；
  * - reference：只是引用的文件，显示文件名、类型与来源。
  *
  * 卡片是一个 `<button>`，拖动由 CanvasView 的指针事件处理；原地松开才选中。
@@ -9,14 +10,16 @@
  */
 import { memo } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { Check, Link2 } from "lucide-react";
 import { FileIcon } from "@/components/icons";
 import type { FileEntry, Point, Route, Version } from "@/lib/workspace";
 
 /**
- * 连线起点：悬浮/选中时显露的小圆点，不接收键盘焦点。
+ * 连线起点：悬浮/选中时显露的胶囊，不接收键盘焦点。
  *
  * pointerdown 在这里就 stopPropagation：不进入卡片拖动、画布平移或选中；
  * 真正的拖线手势由 CanvasView 通过 `onLinkPointerDown` 接管。
+ * 外观与触区由 canvas.css 决定，DOM 结构保持 span + data-link-handle。
  */
 function LinkHandle({
   id,
@@ -36,7 +39,15 @@ function LinkHandle({
         onLinkPointerDown?.(event, id);
       }}
       onClick={(event) => event.stopPropagation()}
-    />
+    >
+      <Link2
+        className="link-handle-icon"
+        size={13}
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+      <span className="link-handle-label">关联</span>
+    </span>
   );
 }
 
@@ -75,6 +86,15 @@ function dateLabel(stamp: string): string {
   return `${Number(stamp.slice(5, 7))}月${Number(stamp.slice(8, 10))}日`;
 }
 
+/** 首行类型标签：优先真实扩展名，示例数据按文件类型兜底。 */
+function formatLabel(file: FileEntry): string {
+  if (file.ext) return file.ext.toUpperCase();
+  if (file.type === "docx") return "DOCX";
+  if (file.type === "xlsx") return "XLSX";
+  if (file.type === "pdf") return "PDF";
+  return "FILE";
+}
+
 export const DocCard = memo(function DocCard(props: DocCardProps) {
   const { id, point, file, selected } = props;
 
@@ -94,11 +114,14 @@ export const DocCard = memo(function DocCard(props: DocCardProps) {
           <FileIcon type={file.type} />
         </span>
         <span className="ref-text">
-          <span className="rn">{file.name}</span>
+          <span className="rn" title={file.name}>
+            {file.name}
+          </span>
           <span className="rm">{props.caption}</span>
         </span>
-        {missing && <span className="missing-tag">文件已缺失</span>}
-        {!missing && (
+        {missing ? (
+          <span className="missing-tag">文件已缺失</span>
+        ) : (
           <LinkHandle id={id} onLinkPointerDown={props.onLinkPointerDown} />
         )}
       </button>
@@ -116,24 +139,34 @@ export const DocCard = memo(function DocCard(props: DocCardProps) {
       }`}
       data-id={id}
       aria-pressed={selected}
-      aria-label={`${label} ${version.title}${adopted ? "，当前采用" : ""}${
-        missing ? "，文件已缺失" : ""
-      }`}
+      aria-label={`${label} ${version.title}（${file.name}）${
+        adopted ? "，当前采用" : ""
+      }${missing ? "，文件已缺失" : ""}`}
       style={{ left: point.x, top: point.y }}
       title={missing ? `${file.name}（文件已缺失）` : file.name}
     >
-      <span className="doc-preview">
-        <span className="doc-sheet">
-          <strong title={route.name}>{route.name}</strong>
-          {edition}
-        </span>
+      <span className="doc-top">
         <span className="doc-kind">
           <FileIcon type={file.type} />
         </span>
-        {adopted && <span className="doc-status">当前采用</span>}
+        <span className="doc-format">{formatLabel(file)}</span>
+        <span className="doc-badges">
+          <span className="doc-edition">{edition}</span>
+          {adopted && (
+            <span className="doc-status" title="当前采用">
+              <Check size={12} strokeWidth={2.3} aria-hidden="true" />
+            </span>
+          )}
+        </span>
       </span>
+
       <span className="doc-body">
-        <span className="nj">{version.title}</span>
+        <span className="nj" title={version.title}>
+          {version.title}
+        </span>
+        <span className="doc-file" title={file.name}>
+          {file.name}
+        </span>
         <span className="ns" title={version.summary}>
           {version.summary || "暂无修改说明"}
         </span>

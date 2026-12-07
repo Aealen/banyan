@@ -1,14 +1,14 @@
 /**
  * 项目地图样式。
  *
- * 浮在画布视口左下角：毛玻璃面板沿用 :root 的表面/边框/阴影 token，
+ * 浮在画布视口右下角：毛玻璃面板沿用 :root 的表面/边框/阴影 token，
  * 不引入第二套配色。窄屏（≤900px）由组件自动折叠成圆形图标。
  * 两种视图共用面板：层级是路径链，地图是当前层画布的缩微图。
  */
 
 .project-map-slot {
   position: absolute;
-  left: var(--space);
+  right: var(--space);
   bottom: 14px;
   z-index: 3;
   display: flex;
@@ -30,19 +30,21 @@
   height: 40px;
   border: 1px solid var(--border);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(12px) saturate(1.4);
   -webkit-backdrop-filter: blur(12px) saturate(1.4);
   box-shadow: var(--elev-sm);
   color: var(--accent);
   transition: background var(--motion) var(--ease),
-    box-shadow var(--motion) var(--ease), transform 80ms var(--ease);
+    border-color var(--motion) var(--ease), box-shadow var(--motion) var(--ease),
+    transform 140ms var(--ease);
 }
 
 .project-map-toggle:hover {
+  border-color: var(--border-strong);
   background: var(--surface);
   color: var(--accent-strong);
-  box-shadow: var(--elev-card);
+  box-shadow: var(--elev-sm);
 }
 
 .project-map-toggle:active {
@@ -56,26 +58,46 @@
 
 /* 展开面板 */
 .project-map {
-  width: 212px;
+  width: 216px;
   padding: 9px 9px 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(14px) saturate(1.4);
   -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  box-shadow: var(--elev-card);
+  box-shadow: var(--elev-sm);
+  animation: pm-enter 150ms var(--ease);
+}
+
+@keyframes pm-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.project-map button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .pm-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 2px 5px 6px;
+  gap: 4px;
+  padding: 0 1px 6px 4px;
 }
 
 .pm-title {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: var(--small);
   font-weight: 650;
   color: var(--muted);
@@ -86,9 +108,9 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
   color: var(--muted);
   transition: background var(--motion) var(--ease), color var(--motion) var(--ease);
 }
@@ -114,14 +136,22 @@
 }
 
 .pm-view-btn {
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
-  line-height: 1.5;
+  line-height: 1.4;
   color: var(--muted);
   transition: background var(--motion) var(--ease), color var(--motion) var(--ease),
     box-shadow var(--motion) var(--ease);
+}
+
+.pm-view-btn .ic {
+  width: 12px;
+  height: 12px;
 }
 
 .pm-view-btn:hover {
@@ -137,13 +167,13 @@
 
 /* ---------------------------------------------------------- 地图视图（Minimap） */
 
-/* 3:2 固定比例，宽度跟随面板内容区一起伸缩；边框与底色挂在外框上。 */
+/* 固定高度的小视口，宽度跟随面板内容区一起伸缩；边框与底色挂在外框上。 */
 .pm-minimap {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  aspect-ratio: 3 / 2;
+  height: 148px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
@@ -340,10 +370,26 @@
 
 @media (max-width: 900px) {
   .project-map-slot {
+    right: 12px;
     bottom: 12px;
   }
 
   .project-map {
-    width: min(212px, calc(100vw - 2 * var(--space)));
+    width: min(216px, calc(100vw - 2 * var(--space)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-map {
+    animation: none;
+  }
+
+  .project-map-toggle,
+  .pm-collapse,
+  .pm-view-btn,
+  .pm-row,
+  .pm-dot,
+  .pm-minimap {
+    transition: none;
   }
 }

@@ -42,6 +42,8 @@ export interface Note {
   text: string;
   target: string | null;
   dir: string;
+  /** 便签与关联文件之间关系的说明；无关系或未填写时不存。 */
+  relationDescription?: string;
 }
 
 export interface Point {
@@ -59,6 +61,8 @@ export interface Camera {
 export interface Reference {
   from: string;
   to: string;
+  /** 参考资料关系的说明；未填写时不存。 */
+  description?: string;
 }
 
 export interface WorkspaceData {

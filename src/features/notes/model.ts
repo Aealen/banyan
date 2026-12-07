@@ -43,16 +43,24 @@ export function buildNote(
   }
 
   const id = draft.noteId ?? nextId("note");
+  const note = { text, target, dir: folder };
+  // 先把便签写进下一份数据再探测位置：freePosition 需要按便签自身的
+  // 尺寸（含长正文）避让，而不是当成普通文件卡片。
+  const withNote: WorkspaceData = {
+    ...data,
+    notes: { ...data.notes, [id]: note },
+  };
   const positions = { ...(data.boards[folder] ?? {}) };
   if (!positions[id]) {
     const anchor = target ? positions[target] : undefined;
     const targetSize = target ? estimatedCardSize(target, data) : null;
+    // 新增便签优先放在关联文件右侧，留 96 的关系连线通道。
     positions[id] = freePosition(
-      data,
+      withNote,
       folder,
       id,
       anchor && targetSize
-        ? { x: anchor.x + targetSize.width + 24, y: anchor.y + 34 }
+        ? { x: anchor.x + targetSize.width + 96, y: anchor.y + 24 }
         : undefined,
     );
   }
@@ -62,9 +70,8 @@ export function buildNote(
     noteId: id,
     status: draft.noteId ? "已更新便签。" : "已添加便签。",
     data: {
-      ...data,
-      notes: { ...data.notes, [id]: { text, target, dir: folder } },
-      boards: { ...data.boards, [folder]: positions },
+      ...withNote,
+      boards: { ...withNote.boards, [folder]: positions },
     },
   };
 }

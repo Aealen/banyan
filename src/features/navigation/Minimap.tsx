@@ -16,15 +16,15 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
-import { estimatedCardSize, type Size } from "@/features/versions/model";
+import type { Size } from "@/features/versions/model";
+import { FOLDER_CARD_SIZE, cardSizeFor } from "@/lib/cardGeometry";
 import { childrenOf, folderPoint } from "@/lib/sample";
 import type { Camera, Point, WorkspaceData } from "@/lib/workspace";
 import { useWorkspace } from "@/store/workspace";
 
 /** 小地图四周为内容留出的世界坐标内边距。 */
 const MAP_PADDING = 24;
-/** 文件夹卡片的兜底尺寸，与画布 FOLDER_CARD_FALLBACK 一致（裁剪在屏幕外的卡片没有实测值）。 */
-const FOLDER_SIZE: Size = { width: 194, height: 96 };
+
 /** 拖动判定阈值（屏幕像素），小于它按点击处理。 */
 const DRAG_THRESHOLD = 3;
 /** store 里还没有这一层的相机时的缺省值。 */
@@ -72,13 +72,14 @@ function collectNodes(data: WorkspaceData, folder: string): MiniNode[] {
       registered: false,
       x: point.x,
       y: point.y,
-      width: FOLDER_SIZE.width,
-      height: FOLDER_SIZE.height,
+      width: FOLDER_CARD_SIZE.width,
+      height: FOLDER_CARD_SIZE.height,
     });
   });
 
   for (const [id, point] of Object.entries(data.boards[folder] ?? {})) {
-    const size = estimatedCardSize(id, data);
+    // 尺寸与画布兜底共用 cardGeometry 的单一来源；屏幕外卡片没有实测值。
+    const size = cardSizeFor(id, data);
     nodes.push({
       id,
       kind: data.notes[id] ? "note" : "file",

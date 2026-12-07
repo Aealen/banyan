@@ -1,5 +1,5 @@
 /**
- * 项目地图 —— 画布左下角的浮动小面板，两种视图共用同一个壳：
+ * 项目地图 —— 画布右下角的浮动小面板，两种视图共用同一个壳：
  *
  * 「层级」显示从工作区根目录到当前目录的纵向路径链：
  * - 每行一个目录，左侧竖向连接线 + 圆点标出层深；
@@ -55,6 +55,25 @@ function MapIcon({ className }: { className?: string }) {
       <circle cx="16.5" cy="6" r="1.5" fill="currentColor" stroke="none" />
       <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
       <circle cx="16.5" cy="18" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** 层级图标：叠层轮廓，与「地图」图标区分。 */
+function LayerIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className ? `ic ${className}` : "ic"}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m12 4 8 4-8 4-8-4z" />
+      <path d="m4 12 8 4 8-4M4 16l8 4 8-4" />
     </svg>
   );
 }
@@ -249,7 +268,8 @@ export function ProjectMap({ onCamera }: ProjectMapProps) {
                 title="按层级查看路径"
                 onClick={() => chooseView("layer")}
               >
-                层级
+                <LayerIcon />
+                <span>层级</span>
               </button>
               <button
                 type="button"
@@ -258,7 +278,8 @@ export function ProjectMap({ onCamera }: ProjectMapProps) {
                 title="查看当前画布缩略图"
                 onClick={() => chooseView("map")}
               >
-                地图
+                <MapIcon />
+                <span>地图</span>
               </button>
             </div>
             <button

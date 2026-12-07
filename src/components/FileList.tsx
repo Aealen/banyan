@@ -124,10 +124,11 @@ export function FileList() {
                 <button
                   type="button"
                   className="lb"
+                  title={folderName(child)}
                   onClick={() => openFolder(child)}
                 >
                   <FolderIcon />
-                  {folderName(child)}
+                  <span className="file-name">{folderName(child)}</span>
                 </button>
               </td>
               <td>
@@ -154,10 +155,11 @@ export function FileList() {
                   <button
                     type="button"
                     className="lb"
+                    title={file.name}
                     onClick={() => showItem(file.id)}
                   >
                     <FileIcon type={file.type} />
-                    {file.name}
+                    <span className="file-name">{file.name}</span>
                   </button>
                 </td>
                 <td>{file.size || "—"}</td>

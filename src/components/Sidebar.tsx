@@ -1,12 +1,15 @@
 /**
  * 左侧目录树。
- * - 递归渲染到任意层级；
- * - 文件夹行负责进入目录，箭头只负责展开/收起；
- * - 文件行可拖拽（dataTransfer 类型与原型一致），已在当前画布的文件带圆点。
+ * - 顶部展示当前工作区、路径与打开入口；
+ * - 递归渲染到任意层级，文件夹行进入目录，箭头只负责展开/收起；
+ * - 文件行可拖拽（dataTransfer 类型与原型一致），已在当前画布的文件带圆点；
+ * - 底部用状态点与短文案说明文件数与磁盘监听。
  */
+import { FolderOpen } from "lucide-react";
 import { ChevronIcon, FileIcon, FolderIcon } from "@/components/icons";
 import { childrenOf, folderName, folders } from "@/lib/sample";
 import { FILE_DRAG_TYPE, filesOf } from "@/lib/workspace";
+import { shortcutAria, shortcutTitle } from "@/features/shortcuts/shortcuts";
 import { useWorkspace } from "@/store/workspace";
 
 function FolderBranch({ id }: { id: string }) {
@@ -96,6 +99,7 @@ function FolderBranch({ id }: { id: string }) {
 }
 
 export function Sidebar() {
+  const projectName = useWorkspace((state) => state.projectName);
   const rootPath = useWorkspace((state) => state.rootPath);
   // 订阅 data 本体：接入目录后文件数可能恰好相同，只看长度会漏掉重渲染。
   const data = useWorkspace((state) => state.data);
@@ -108,10 +112,16 @@ export function Sidebar() {
   const openDirectory = useWorkspace((state) => state.openDirectory);
   const openSampleWorkspace = useWorkspace((state) => state.openSampleWorkspace);
 
+  const watching = watchStatus === "active";
+  const watchTrouble = watchStatus === "unavailable" || watchStatus === "error";
+
   return (
     <nav className="sidebar" id="sidebar" aria-label="工作区文件夹">
       <div className="side-head">
-        <h2>工作区文件夹</h2>
+        <h2>工作区</h2>
+        <p className="side-project" title={projectName}>
+          {projectName}
+        </p>
         <p className="side-path" title={rootPath}>
           {rootPath}
         </p>
@@ -121,22 +131,23 @@ export function Sidebar() {
             className="tool-btn"
             onClick={() => void openDirectory()}
             disabled={busy}
-            title="选择一个本地项目文件夹"
+            title={shortcutTitle("open-directory", "选择一个本地项目文件夹")}
+            aria-keyshortcuts={shortcutAria("open-directory")}
           >
-            <FolderIcon />
-            {busy ? "读取中…" : "打开文件夹"}
+            <FolderOpen size={14} strokeWidth={1.8} aria-hidden="true" />
+            {busy ? "读取中…" : "打开目录"}
           </button>
           <button
             type="button"
-            className="tool-btn"
+            className="side-sample"
             onClick={openSampleWorkspace}
             disabled={projectId === null}
             aria-pressed={projectId === null}
             title={
-              projectId === null ? "当前已是示例工作区" : "切回原型示例数据"
+              projectId === null ? "当前已是示例工作区" : "切回示例数据查看布局"
             }
           >
-            示例工作区
+            示例
           </button>
         </div>
       </div>
@@ -148,22 +159,26 @@ export function Sidebar() {
       </div>
 
       <div className="side-status">
-        {fileCount} 个文件 · {Object.keys(folders).length - 1} 个文件夹
-        {missingCount > 0 && (
-          <span className="side-missing"> · {missingCount} 个缺失</span>
-        )}
-        {(watchStatus === "unavailable" || watchStatus === "error") && (
-          <p className="side-watch" role="status" title={watchMessage ?? undefined}>
-            {watchStatus === "error"
-              ? watchMessage ?? "文件监听不可用"
-              : "文件监听不可用：浏览器预览请手动刷新"}
-          </p>
-        )}
-        {watchStatus === "active" && (
-          <p className="side-watch ok" role="status">
-            正在监听磁盘变化
-          </p>
-        )}
+        <p className="side-count">
+          {fileCount} 个文件 · {Object.keys(folders).length - 1} 个文件夹
+          {missingCount > 0 && (
+            <span className="side-missing"> · {missingCount} 个缺失</span>
+          )}
+        </p>
+        <p
+          className={`side-watch ${watchTrouble ? "warn" : watching ? "ok" : ""}`}
+          role="status"
+          title={watchTrouble ? watchMessage ?? undefined : undefined}
+        >
+          <span className="watch-dot" aria-hidden="true" />
+          <span className="watch-text">
+            {watching
+              ? "正在监听磁盘"
+              : watchTrouble
+                ? "文件监听不可用"
+                : "磁盘监听未开启"}
+          </span>
+        </p>
       </div>
     </nav>
   );

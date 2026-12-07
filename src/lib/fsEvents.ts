@@ -146,6 +146,7 @@ export function migrateWorkspacePaths(
     marks: remapKeyMap(data.marks, from, to),
     adopted: remapKeyMap(data.adopted, from, to, (id) => remapRelPath(id, from, to)),
     references: data.references.map((reference) => ({
+      ...reference,
       from: remapRelPath(reference.from, from, to),
       to: remapRelPath(reference.to, from, to),
     })),

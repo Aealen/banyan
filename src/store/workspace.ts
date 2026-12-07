@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   PROJECT_NAME,
   PROJECT_ROOT,
+  childrenOf,
   createSampleData,
   folderName,
   folderTrail,
@@ -18,6 +19,9 @@ import {
   setFolderTree,
   setProjectRoot,
 } from "@/lib/sample";
+import type { FolderMeta } from "@/lib/sample";
+import { arrangeBoard } from "@/lib/boardLayout";
+import type { CardSize } from "@/lib/cardGeometry";
 import {
   BROWSER_NOTICE,
   buildDirectoryTree,
@@ -64,6 +68,13 @@ import {
   unplacedFiles,
   versionFor,
 } from "@/lib/workspace";
+import {
+  MAX_RELATION_DESCRIPTION,
+  relationFor,
+  withRelationDescription,
+  withoutRelation,
+} from "@/lib/relations";
+import type { RelationSelection } from "@/lib/relations";
 import type { Camera, FileEntry, Note, Point, WorkspaceData } from "@/lib/workspace";
 import {
   buildVersion,
@@ -134,6 +145,10 @@ interface WorkspaceState {
   rootPath: string;
   folder: string;
   selected: string | null;
+  /** 当前单选的画布关系；与 selected 互斥，是瞬态状态不落库。 */
+  selectedRelation: RelationSelection | null;
+  /** 待确认的解除关系请求；RelationDetail 按键匹配后消费，选中/视图变化即失效。 */
+  relationUnlinkRequest: RelationSelection | null;
   /** 每个目录记住离开时的选中项。 */
   selections: Record<string, string | null>;
   cameras: Record<string, Camera>;
@@ -141,6 +156,8 @@ interface WorkspaceState {
   view: WorkspaceView;
   mode: WorkspaceMode;
   undo: UndoEntry[];
+  /** 重做栈：撤销时弹出的「操作后状态」；任何新的写操作立即清空。 */
+  redo: UndoEntry[];
   status: string;
   /** 刚从哪个子文件夹返回，用于画布上的“返回点”高亮。 */
   returnFolder: string | null;
@@ -156,6 +173,8 @@ interface WorkspaceState {
   searchOpen: boolean;
   /** 一次性定位请求：画布把对应卡片平移进可视区后即清除。 */
   revealRequest: { id: string; nonce: number } | null;
+  /** 一次性布局整理请求：画布实测尺寸后调用 `arrangeCurrentBoard` 消费。 */
+  layoutRequest: { folder: string; nonce: number } | null;
   /** 规范化后的项目根路径；null 表示当前是示例工作区。 */
   projectId: string | null;
   /** 就地提示（扫描失败、空目录、浏览器降级等）；null 表示无提示。 */
@@ -191,9 +210,34 @@ interface WorkspaceState {
   closeSearch: () => void;
   /** 画布完成一次定位后清掉请求，避免重复平移。 */
   clearRevealRequest: () => void;
+  /** 请求整理当前层布局（工具条触发）；只在画布视图且无弹窗/扫描时生效。 */
+  requestBoardLayout: () => void;
+  /**
+   * 按关系整理当前层画布：消费 `layoutRequest`，用纯 `arrangeBoard` 计算
+   * 本层新坐标；坐标有变化时整次入撤销栈。`sizes` 是画布实测尺寸，缺项
+   * 回退共享估算。
+   */
+  arrangeCurrentBoard: (sizes: Record<string, CardSize>) => void;
+  /** 在画布上选中一条关系：清掉节点选中、打开详情、保持当前相机。 */
+  selectRelation: (selection: RelationSelection) => void;
+  /** 只清关系选中，不关闭详情（详情按状态显示空态）。 */
+  clearRelationSelection: () => void;
+  /** 保存关系说明；返回错误文案时保持原状，成功返回 null。 */
+  saveRelationDescription: (
+    selection: RelationSelection,
+    description: string,
+  ) => string | null;
+  /** 解除参考资料/便签关联；不删除节点与版本，可撤销。 */
+  unlinkRelation: (selection: RelationSelection) => void;
   setView: (view: WorkspaceView) => void;
   setMode: (mode: WorkspaceMode) => void;
   undoLast: () => void;
+  /** 重做最近一次撤销：回到该操作所在层与操作后的数据。 */
+  redoLast: () => void;
+  /** 请求解除当前选中的参考资料/便签关系：只登记请求，不改动数据。 */
+  requestRelationUnlink: () => void;
+  /** 清除解除关系请求；已为空时是 no-op。 */
+  clearRelationUnlinkRequest: () => void;
   setStatus: (status: string) => void;
   notImplemented: (label: string) => void;
   toggleDetail: () => void;
@@ -215,6 +259,8 @@ interface WorkspaceState {
   openMarkDialog: (targetId: string) => void;
   /** 添加/编辑便签弹窗；不传 noteId 为新增。 */
   openNoteDialog: (noteId?: string) => void;
+  /** 把一张便签关联到一份文件（拖线落到便签上）；已关联同一份时只提示。 */
+  linkFileToNote: (noteId: string, fileId: string) => void;
   /** 在磁盘上新建空文件或文件夹的弹窗（画布右键空白）。 */
   openNewEntryDialog: (entryKind: NewEntryKind) => void;
   /** 按弹窗里填的名字在磁盘上创建；成功返回 null，失败返回可展示的错误文案。 */
@@ -253,12 +299,15 @@ type ShellState = Pick<
   | "data"
   | "folder"
   | "selected"
+  | "selectedRelation"
+  | "relationUnlinkRequest"
   | "selections"
   | "cameras"
   | "expanded"
   | "view"
   | "mode"
   | "undo"
+  | "redo"
   | "status"
   | "returnFolder"
   | "detailOpen"
@@ -275,12 +324,15 @@ function initialState(mode: WorkspaceMode): ShellState {
     data: createSampleData(organized),
     folder: organized ? "plans" : "root",
     selected: organized ? "f6" : null,
+    selectedRelation: null,
+    relationUnlinkRequest: null,
     selections: {},
     cameras: {},
     expanded: organized ? ["root", "plans"] : ["root"],
     view,
     mode,
     undo: [],
+    redo: [],
     status: "拖动画布空白处可平移。文件卡片保留原文件位置。",
     returnFolder: null,
     // 原型只在宽屏默认展开详情；窄屏按抽屉处理。
@@ -298,16 +350,65 @@ const UNDO_LIMIT = 30;
 /** 定位请求序号：同一张卡片连续搜索两次也能再次触发画布平移。 */
 let revealSerial = 0;
 
+/** 布局整理请求序号：连续点「整理布局」也能再次触发画布消费。 */
+let layoutSerial = 0;
+
 function withUndo(
   state: WorkspaceState,
   data: WorkspaceData,
-): Pick<WorkspaceState, "data" | "undo"> {
+): Pick<WorkspaceState, "data" | "undo" | "redo"> {
   const entry: UndoEntry = {
     data: state.data,
     folder: state.folder,
     selected: state.selected,
   };
-  return { data, undo: [...state.undo, entry].slice(-UNDO_LIMIT) };
+  // 新的写操作让整条重做链失效：旧的重做分支不再可达。
+  return { data, undo: [...state.undo, entry].slice(-UNDO_LIMIT), redo: [] };
+}
+
+/**
+ * 撤销/重做落到目标快照的公共部分：位置回到快照所在的操作层（而不是用户
+ * 当前切换到的层），选中只在该层数据里仍然存在时恢复；关系选中、返回点与
+ * 一次性请求全部失效。undo/redo 两个栈的增减由调用方计算。
+ */
+function historyPatch(
+  entry: UndoEntry,
+): Pick<
+  WorkspaceState,
+  | "data"
+  | "folder"
+  | "selected"
+  | "selectedRelation"
+  | "relationUnlinkRequest"
+  | "returnFolder"
+  | "revealRequest"
+  | "layoutRequest"
+> {
+  return {
+    data: entry.data,
+    folder: entry.folder,
+    selected:
+      entry.selected && existsAsNode(entry.data, entry.selected)
+        ? entry.selected
+        : null,
+    selectedRelation: null,
+    relationUnlinkRequest: null,
+    returnFolder: null,
+    revealRequest: null,
+    layoutRequest: null,
+  };
+}
+
+/**
+ * 写回对面栈的快照：数据取当前值，位置锚定在正在换入的那条 entry 的层，
+ * 避免撤销/重做之间用户切走层后，对面快照把人带回无关层。
+ */
+function oppositeEntry(state: WorkspaceState, folder: string): UndoEntry {
+  return {
+    data: state.data,
+    folder,
+    selected: state.folder === folder ? state.selected : null,
+  };
 }
 
 /** 打开弹窗前记住触发按钮，关闭后焦点回到它。 */
@@ -334,6 +435,22 @@ function existsAsNode(data: WorkspaceData, id: string): boolean {
     Boolean(fileFor(data, id)) ||
     Object.hasOwn(data.notes, id) ||
     data.missing.includes(id)
+  );
+}
+
+/**
+ * 关系在当前层画布上是否可呈现：关系本身仍能解析（缺失文件的两端只要
+ * 卡片还留在 boards 里就算有效），且两端都在当前层的画布上。
+ */
+function relationOnBoard(
+  data: WorkspaceData,
+  folder: string,
+  selection: RelationSelection,
+): boolean {
+  return (
+    Boolean(relationFor(data, selection)) &&
+    hasCard(data, folder, selection.from) &&
+    hasCard(data, folder, selection.to)
   );
 }
 
@@ -439,6 +556,51 @@ function describeFsBatch(batch: FsBatch): string {
   return parts.length ? `磁盘已同步：${parts.join("，")}。` : "磁盘状态已同步。";
 }
 
+/**
+ * 目录树是否有实质变化：键集合、name、parent 任一不同即视为变化。
+ *
+ * 空文件夹的新增/删除/改名不会体现在文件清单里（reconcile 只报文件增删），
+ * 需要单独比对树，否则旧快照会把删掉的目录重新摆回画布。
+ */
+function folderTreeChanged(
+  before: Record<string, FolderMeta>,
+  after: Record<string, FolderMeta>,
+): boolean {
+  const beforeKeys = Object.keys(before);
+  if (beforeKeys.length !== Object.keys(after).length) return true;
+  return beforeKeys.some((key) => {
+    const next = after[key];
+    if (!next) return true;
+    return before[key].name !== next.name || before[key].parent !== next.parent;
+  });
+}
+
+/**
+ * 文件清单是否有实质变化：按 id 对齐后比较可持久化字段（目录/名称/类型/
+ * 扩展名/展示大小/字节数/修改时间），与顺序无关。
+ *
+ * 同 id 文件被外部修改（保存、覆盖）时 reconcile 的 added/removed 都是空，
+ * 但撤销栈里的全量快照已经过时，恢复它会复活旧的文件元数据。
+ */
+function fileListChanged(before: FileEntry[], after: FileEntry[]): boolean {
+  if (before.length !== after.length) return true;
+  const signatureOf = (file: FileEntry): string =>
+    JSON.stringify([
+      file.id,
+      file.dir,
+      file.name,
+      file.type,
+      file.ext ?? null,
+      file.size,
+      file.bytes ?? null,
+      file.modified,
+    ]);
+  const beforeSignatures = new Map(
+    before.map((file) => [file.id, signatureOf(file)]),
+  );
+  return after.some((file) => beforeSignatures.get(file.id) !== signatureOf(file));
+}
+
 /** 目录结构变动后延迟做一次全量对账，避免连续事件反复扫描。 */
 let rescanTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleRescan(projectId: string): void {
@@ -465,15 +627,27 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
   watchMessage: null,
   searchOpen: false,
   revealRequest: null,
+  layoutRequest: null,
+  selectedRelation: null,
 
   openDirectory: async () => {
     if (get().busy) return;
     if (!isTauriRuntime()) {
-      set({ notice: BROWSER_NOTICE, status: BROWSER_NOTICE });
+      set({
+        notice: BROWSER_NOTICE,
+        status: BROWSER_NOTICE,
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+      });
       return;
     }
 
-    set({ busy: true, notice: null });
+    set({
+      busy: true,
+      notice: null,
+      selectedRelation: null,
+      relationUnlinkRequest: null,
+    });
     try {
       const picked = await invoke<string | null>("pick_directory");
       if (!picked) {
@@ -542,6 +716,12 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
           ),
           folder,
           selected: resolveSelected(data, current.selected),
+          selectedRelation: null,
+          relationUnlinkRequest: null,
+          layoutRequest: null,
+          // 文件清单刚从磁盘整体重扫，撤销栈里的快照已过时，整栈作废。
+          undo: [],
+          redo: [],
           busy: false,
           notice,
           status: [`已重新扫描「${name}」，画布状态保持不变。`, slowScan]
@@ -562,11 +742,15 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         ),
         folder: "root",
         selected: null,
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+        layoutRequest: null,
         selections: {},
         cameras: {},
         expanded: ["root"],
         view: "list",
         undo: [],
+        redo: [],
         returnFolder: null,
         dialog: null,
         preview: null,
@@ -602,6 +786,8 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       projectId: null,
       projectName: PROJECT_NAME,
       rootPath: PROJECT_ROOT,
+      selectedRelation: null,
+      layoutRequest: null,
       busy: false,
       notice: null,
       status: "已切回示例工作区。",
@@ -675,13 +861,17 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         data: restoredData,
         folder,
         selected: resolveSelected(data, saved?.selected ?? null),
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+        layoutRequest: null,
         selections: {},
-        cameras,
+        cameras: {},
         // 重启后恢复上次的视图与目录树展开状态；旧数据没有这些字段时回退。
         expanded: resolveExpanded(tree, saved?.expanded ?? [], folder),
         view: saved?.view ?? "list",
         mode: "organized",
         undo: [],
+        redo: [],
         returnFolder: null,
         dialog: null,
         preview: null,
@@ -700,6 +890,11 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       });
     } catch (error) {
       set({
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+        // 恢复中断时留在示例工作区，历史一并作废，避免误把旧快照当当前数据。
+        undo: [],
+        redo: [],
         notice: `上次的工作目录无法恢复（${errorMessage(error)}），仍显示示例工作区。`,
         status: "恢复上次工作区失败，已回到示例数据。",
       });
@@ -732,11 +927,19 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
 
       const resolvedRoot = result.root.trim() || state.rootPath;
       const tree = buildDirectoryTree(resolvedRoot, result.entries);
+      // 接管模块级目录树之前先比对：文件增删、同 id 元数据变化、目录树
+      // 增删改名都会让撤销/重做里的全量快照过时，两侧整栈作废；扫描结果
+      // 与内存完全一致（纯 noop 刷新）时保留历史。
+      const current = get();
+      const historyUsable =
+        result.added.length === 0 &&
+        result.removed.length === 0 &&
+        !folderTreeChanged(folders, tree.folders) &&
+        !fileListChanged(current.data.files, tree.files);
       setFolderTree(tree.folders);
       setProjectRoot(resolvedRoot);
       rememberRoot(resolvedRoot);
 
-      const current = get();
       const data: WorkspaceData = { ...current.data, files: tree.files };
       data.missing = computeMissing(data);
       const folder = resolveFolder(tree, current.folder);
@@ -746,6 +949,12 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         folder,
         boardOrigin({ cameras: current.cameras, folder }),
       );
+      // 刷新后关系两端可能已从画布/目录消失；失效或不在当前层就清掉选中。
+      const selectedRelation =
+        current.selectedRelation &&
+        relationOnBoard(nextData, folder, current.selectedRelation)
+          ? current.selectedRelation
+          : null;
       const slowScan = describeSlowScan(
         result.entries.length,
         result.elapsed_ms,
@@ -760,6 +969,10 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         data: nextData,
         folder,
         selected: resolveSelected(nextData, current.selected),
+        selectedRelation,
+        relationUnlinkRequest: null,
+        undo: historyUsable ? current.undo : [],
+        redo: historyUsable ? current.redo : [],
         expanded: resolveExpanded(tree, current.expanded, folder),
         busy: false,
         notice:
@@ -804,8 +1017,17 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
 
     let data = state.data;
     let selected = state.selected;
+    let selectedRelation = state.selectedRelation;
     let structureChanged = false;
     const renamedFrom = new Set(batch.renames.map((rename) => rename.from));
+    // 新增/删除/改名/元数据变化都会让撤销栈里的全量快照过时（恢复旧快照会
+    // 复活磁盘上已不存在的文件清单），两侧历史整栈作废；纯 noop 批次在
+    // 上面的 touched 检查里已提前返回，不会走到这里无故清栈。
+    const historyUsable =
+      batch.created.length === 0 &&
+      batch.removed.length === 0 &&
+      batch.modified.length === 0 &&
+      batch.renames.length === 0;
 
     // 1) 重命名跟随：先迁移引用，再补文件元数据。
     for (const rename of batch.renames) {
@@ -814,6 +1036,13 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         selected = rename.to;
       } else if (selected?.startsWith(`${rename.from}/`)) {
         selected = remapRelPath(selected, rename.from, rename.to);
+      }
+      if (selectedRelation) {
+        selectedRelation = {
+          ...selectedRelation,
+          from: remapRelPath(selectedRelation.from, rename.from, rename.to),
+          to: remapRelPath(selectedRelation.to, rename.from, rename.to),
+        };
       }
       if (folders[rename.from]) {
         moveFolderSubtree(rename.from, rename.to);
@@ -876,12 +1105,23 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       folder,
       boardOrigin({ cameras: state.cameras, folder }),
     );
+    // 重命名已同步端点；若关系失效或两端不在当前层画布上，清掉选中。
+    if (
+      selectedRelation &&
+      !relationOnBoard(placedData, folder, selectedRelation)
+    ) {
+      selectedRelation = null;
+    }
 
     set({
       data: placedData,
       selected,
+      selectedRelation,
+      relationUnlinkRequest: null,
       folder,
       expanded,
+      undo: historyUsable ? state.undo : [],
+      redo: historyUsable ? state.redo : [],
       status: describeFsBatch(batch),
     });
 
@@ -936,6 +1176,10 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
         folder: dir,
         selections: { ...current.selections, [previous]: current.selected },
         selected,
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+        // 换层后旧请求已无意义，清掉避免迟到消费。
+        layoutRequest: null,
         cameras,
         returnFolder: returnPoint,
         expanded: Array.from(new Set([...current.expanded, ...folderTrail(dir)])),
@@ -974,6 +1218,8 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     if (!existsAsNode(state.data, id)) return;
     set({
       selected: id,
+      selectedRelation: null,
+      relationUnlinkRequest: null,
       ...(options?.detail ? { detailOpen: true, sidebarOpen: false } : {}),
     });
   },
@@ -1009,13 +1255,18 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     reveal();
   },
 
-  setView: (view) => set({ view }),
+  setView: (view) =>
+    set(
+      view === "list"
+        ? { view, selectedRelation: null, relationUnlinkRequest: null }
+        : { view, relationUnlinkRequest: null },
+    ),
 
   setMode: (mode) => {
     if (mode === get().mode) return;
     // 示例数据模式只调整演示数据；真实目录工作区不受影响。
     if (get().projectId !== null) return;
-    set(initialState(mode));
+    set({ ...initialState(mode), selectedRelation: null, layoutRequest: null });
   },
 
   undoLast: () => {
@@ -1023,13 +1274,47 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     const entry = state.undo.at(-1);
     if (!entry) return;
     set({
-      data: entry.data,
-      folder: entry.folder,
-      selected: entry.selected,
+      ...historyPatch(entry),
       undo: state.undo.slice(0, -1),
-      returnFolder: null,
+      redo: [...state.redo, oppositeEntry(state, entry.folder)].slice(-UNDO_LIMIT),
       status: `已撤销「${folderName(entry.folder)}」中的上一步。`,
     });
+  },
+
+  redoLast: () => {
+    const state = get();
+    const entry = state.redo.at(-1);
+    if (!entry) return;
+    set({
+      ...historyPatch(entry),
+      undo: [...state.undo, oppositeEntry(state, entry.folder)].slice(-UNDO_LIMIT),
+      redo: state.redo.slice(0, -1),
+      status: `已重做「${folderName(entry.folder)}」中的操作。`,
+    });
+  },
+
+  /** 只登记解除请求：保持选边、打开详情、收起侧栏；版本关系只读，直接提示。 */
+  requestRelationUnlink: () => {
+    const state = get();
+    const selection = state.selectedRelation;
+    if (state.view !== "graph" || !selection) return;
+    const relation = relationFor(state.data, selection);
+    // 关系已不存在时静默忽略；版本修订说明随版本摘要，是只读关系。
+    if (!relation) return;
+    if (!relation.editable) {
+      set({ status: "版本修订关系不能在这里解除。" });
+      return;
+    }
+    set({
+      relationUnlinkRequest: { ...selection },
+      detailOpen: true,
+      sidebarOpen: false,
+    });
+  },
+
+  clearRelationUnlinkRequest: () => {
+    if (!get().relationUnlinkRequest) return;
+    set({ relationUnlinkRequest: null });
   },
 
   setStatus: (status) => set({ status }),
@@ -1050,6 +1335,146 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
   closeSearch: () => set({ searchOpen: false }),
 
   clearRevealRequest: () => set({ revealRequest: null }),
+
+  requestBoardLayout: () => {
+    const state = get();
+    if (state.view !== "graph" || state.busy || state.dialog) return;
+    layoutSerial += 1;
+    set({ layoutRequest: { folder: state.folder, nonce: layoutSerial } });
+  },
+
+  arrangeCurrentBoard: (sizes) => {
+    const state = get();
+    const request = state.layoutRequest;
+    // 请求已消费、或层已切换：直接忽略，避免把坐标写到别的层上。
+    if (!request || request.folder !== state.folder) return;
+    const folder = state.folder;
+    const result = arrangeBoard(state.data, folder, childrenOf(folder), sizes);
+    const currentBoard = state.data.boards[folder] ?? {};
+    const currentFolders = state.data.folderBoards[folder] ?? {};
+    const moved = (from: Record<string, Point>, to: Record<string, Point>) =>
+      Object.keys(to).some((id) => {
+        const point = from[id];
+        return !point || point.x !== to[id].x || point.y !== to[id].y;
+      });
+    const changed =
+      moved(currentBoard, result.board) || moved(currentFolders, result.folders);
+
+    // 坐标没有变化：只清请求给状态提示，不进撤销栈。
+    if (!changed) {
+      set({ layoutRequest: null, status: "本层布局已是整理后的状态。" });
+      return;
+    }
+
+    const data: WorkspaceData = {
+      ...state.data,
+      boards: {
+        ...state.data.boards,
+        [folder]: { ...currentBoard, ...result.board },
+      },
+      folderBoards: {
+        ...state.data.folderBoards,
+        [folder]: { ...currentFolders, ...result.folders },
+      },
+    };
+    // 本层相机改为「自适应内容」，画布下一轮会重新全景 fit。
+    const camera = state.cameras[folder];
+    const cameras = camera
+      ? { ...state.cameras, [folder]: { ...camera, fitted: true } }
+      : state.cameras;
+
+    set({
+      ...withUndo(state, data),
+      layoutRequest: null,
+      selectedRelation: null,
+      relationUnlinkRequest: null,
+      cameras,
+      status: "已整理本层布局，可撤销。",
+    });
+  },
+
+  selectRelation: (selection) => {
+    const state = get();
+    if (state.view !== "graph") {
+      set({
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+        status: "切回画布视图后才能查看关系。",
+      });
+      return;
+    }
+    if (!relationOnBoard(state.data, state.folder, selection)) {
+      set({
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+        status: relationFor(state.data, selection)
+          ? "关系两端至少有一端不在当前画布上。"
+          : "这条关系已不存在。",
+      });
+      return;
+    }
+    set({
+      selectedRelation: { ...selection },
+      relationUnlinkRequest: null,
+      selected: null,
+      detailOpen: true,
+      sidebarOpen: false,
+      revealRequest: null,
+    });
+  },
+
+  clearRelationSelection: () => {
+    if (!get().selectedRelation) return;
+    set({ selectedRelation: null, relationUnlinkRequest: null });
+  },
+
+  saveRelationDescription: (selection, description) => {
+    const state = get();
+    const relation = relationFor(state.data, selection);
+    if (!relation) return "这条关系已不存在。";
+    if (!relation.editable) return "版本修订说明沿用版本摘要，不能在这里编辑。";
+    const trimmed = description.trim();
+    if (trimmed.length > MAX_RELATION_DESCRIPTION) {
+      return `关系说明最多 ${MAX_RELATION_DESCRIPTION} 个字符。`;
+    }
+    const data = withRelationDescription(state.data, selection, trimmed);
+    // 说明没有变化：不写状态、不进撤销栈。
+    if (!data) return null;
+    set({
+      ...withUndo(state, data),
+      selectedRelation: { ...selection },
+      status: trimmed ? "已保存关系说明。" : "已清除关系说明。",
+    });
+    return null;
+  },
+
+  unlinkRelation: (selection) => {
+    const state = get();
+    const relation = relationFor(state.data, selection);
+    if (!relation) {
+      set({
+        selectedRelation: null,
+        relationUnlinkRequest: null,
+        status: "这条关系已不存在。",
+      });
+      return;
+    }
+    if (!relation.editable) {
+      set({ status: "版本修订关系不能在这里解除。" });
+      return;
+    }
+    const data = withoutRelation(state.data, selection);
+    if (!data) return;
+    set({
+      ...withUndo(state, data),
+      selectedRelation: null,
+      relationUnlinkRequest: null,
+      status:
+        relation.type === "reference"
+          ? "已解除这份参考资料关联，可撤销。"
+          : "已解除这张便签的文件关联，可撤销。",
+    });
+  },
 
   setCamera: (dir, camera) =>
     set((state) => ({ cameras: { ...state.cameras, [dir]: camera } })),
@@ -1137,6 +1562,33 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     });
   },
 
+  linkFileToNote: (noteId, fileId) => {
+    const state = get();
+    const note = state.data.notes[noteId];
+    const file = fileFor(state.data, fileId);
+    if (!note || !file) return;
+    if (note.target === fileId) {
+      set({ status: `这张便签已经关联「${file.name}」。` });
+      return;
+    }
+    const previous = note.target ? fileFor(state.data, note.target) : null;
+    set({
+      ...withUndo(state, {
+        ...state.data,
+        notes: {
+          ...state.data.notes,
+          // 改绑到另一份文件：旧的关系说明随旧关系一起清掉。
+          [noteId]: { ...note, target: fileId, relationDescription: undefined },
+        },
+      }),
+      selectedRelation: null,
+      relationUnlinkRequest: null,
+      status: previous
+        ? `便签已从「${previous.name}」改为关联「${file.name}」。`
+        : `已把「${file.name}」关联到这张便签。`,
+    });
+  },
+
   openPlaceDialog: () =>
     set({ dialog: { kind: "place", trigger: activeTrigger() } }),
 
@@ -1189,6 +1641,8 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       set({
         ...(closing ? { dialog: null } : {}),
         selected: id,
+        selectedRelation: null,
+        relationUnlinkRequest: null,
         view: "graph",
         detailOpen: true,
         sidebarOpen: false,
@@ -1215,6 +1669,8 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
       }),
       ...(closing ? { dialog: null } : {}),
       selected: id,
+      selectedRelation: null,
+      relationUnlinkRequest: null,
       view: "graph",
       detailOpen: true,
       sidebarOpen: false,
@@ -1305,6 +1761,8 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     set({
       ...withUndo(current, result.data),
       selected: result.targetId,
+      selectedRelation: null,
+      relationUnlinkRequest: null,
       view: "graph",
       detailOpen: true,
       sidebarOpen: false,
@@ -1320,10 +1778,35 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     const result = buildNote(state.data, state.folder, draft);
     if (!result.ok) return result.error;
 
+    // buildNote 生成的是仅含 text/target/dir 的新便签对象，关系说明需要在
+    // 「target 未变」时显式保留；target 变化（含挂空）时随旧关系清掉。
+    const previous = draft.noteId ? state.data.notes[draft.noteId] : undefined;
+    const saved = result.data.notes[result.noteId];
+    let data = result.data;
+    if (
+      previous &&
+      saved &&
+      previous.target === saved.target &&
+      previous.relationDescription !== undefined
+    ) {
+      data = {
+        ...data,
+        notes: {
+          ...data.notes,
+          [result.noteId]: {
+            ...saved,
+            relationDescription: previous.relationDescription,
+          },
+        },
+      };
+    }
+
     const trigger = state.dialog?.trigger ?? null;
     set({
-      ...withUndo(state, result.data),
+      ...withUndo(state, data),
       selected: result.noteId,
+      selectedRelation: null,
+      relationUnlinkRequest: null,
       view: "graph",
       detailOpen: true,
       sidebarOpen: false,
@@ -1391,9 +1874,18 @@ export const useWorkspace = create<WorkspaceState>()((set, get) => ({
     // 卡片移出后不再引用这份文件，缺失标记随之清掉。
     data.missing = computeMissing(data);
 
+    // 移除的是某条已选关系的一端：关系不再可呈现，清掉选中。
+    const touchesSelectedRelation =
+      state.selectedRelation !== null &&
+      (state.selectedRelation.from === id || state.selectedRelation.to === id);
+
     set({
       ...withUndo(state, data),
       selected: isNote ? null : state.selected,
+      selectedRelation: touchesSelectedRelation ? null : state.selectedRelation,
+      relationUnlinkRequest: touchesSelectedRelation
+        ? null
+        : state.relationUnlinkRequest,
       status: isNote ? "已移除便签。" : "已移出画布，文件仍在原目录。",
     });
   },

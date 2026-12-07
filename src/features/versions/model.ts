@@ -16,6 +16,8 @@ import {
   folderPoint,
   folderTrail,
 } from "@/lib/sample";
+import { cardSizeFor, FOLDER_CARD_SIZE } from "@/lib/cardGeometry";
+import type { CardSize } from "@/lib/cardGeometry";
 import {
   fileFor,
   latestVersionId,
@@ -26,10 +28,7 @@ import {
 } from "@/lib/workspace";
 import type { FileEntry, Point, WorkspaceData } from "@/lib/workspace";
 
-export interface Size {
-  width: number;
-  height: number;
-}
+export type Size = CardSize;
 
 export type VersionMethod = "copy" | "existing";
 
@@ -130,12 +129,16 @@ export function copyFileEntry(
   };
 }
 
-/** 没有测量到 DOM 时的卡片尺寸，与画布 fallback 保持一致。 */
+/** 没有测量到 DOM 时的卡片尺寸；估算规则统一在 `cardGeometry` 维护。 */
 export function estimatedCardSize(id: string, data: WorkspaceData): Size {
-  if (data.notes[id]) return { width: 210, height: 164 };
-  if (data.versions[id]) return { width: 194, height: 212 };
-  return { width: 234, height: 72 };
+  return cardSizeFor(id, data);
 }
+
+/** `freePosition` 的碰撞判定外扩边距：比卡片间距再收紧一圈。 */
+const COLLIDE_MARGIN = 36;
+/** 探测空位的横/纵步进。 */
+const STEP_X = 72;
+const STEP_Y = 80;
 
 /**
  * 原型 `freePosition`：从期望位置出发，按列偏移 0/1/-1、逐行向下探测，
@@ -159,20 +162,20 @@ export function freePosition(
     }));
   childrenOf(folder).forEach((child, index) => {
     const point = data.folderBoards[folder]?.[child] ?? folderPoint(index);
-    used.push({ ...point, width: 194, height: 96 });
+    used.push({ ...point, ...FOLDER_CARD_SIZE });
   });
 
   for (let row = 0; row <= used.length; row += 1) {
     for (const offset of [0, 1, -1]) {
-      const x = origin.x + offset * (size.width + 26);
-      const y = origin.y + row * (size.height + 24);
+      const x = origin.x + offset * (size.width + STEP_X);
+      const y = origin.y + row * (size.height + STEP_Y);
       if (x < 12) continue;
       const overlaps = used.some(
         (card) =>
-          x < card.x + card.width + 12 &&
-          x + size.width + 12 > card.x &&
-          y < card.y + card.height + 12 &&
-          y + size.height + 12 > card.y,
+          x < card.x + card.width + COLLIDE_MARGIN &&
+          x + size.width + COLLIDE_MARGIN > card.x &&
+          y < card.y + card.height + COLLIDE_MARGIN &&
+          y + size.height + COLLIDE_MARGIN > card.y,
       );
       if (!overlaps) return { x, y };
     }
@@ -180,7 +183,7 @@ export function freePosition(
 
   return {
     x: origin.x,
-    y: Math.max(origin.y, ...used.map((card) => card.y + card.height + 26)),
+    y: Math.max(origin.y, ...used.map((card) => card.y + card.height + COLLIDE_MARGIN)),
   };
 }
 
@@ -339,9 +342,11 @@ export function buildVersion(
   }
   const sourcePoint = positions[draft.targetId];
   const sourceSize = estimatedCardSize(draft.targetId, data);
+  // 期望点与 `arrangeBoard` 的链内间隔一致：修订在来源右侧留 104，
+  // 另开方案在来源下方留 88 起一行；重叠时由 freePosition 探测让位。
   const nextPoint: Point = draft.fork
-    ? { x: sourcePoint.x, y: sourcePoint.y + sourceSize.height + 36 }
-    : { x: sourcePoint.x + sourceSize.width + 28, y: sourcePoint.y };
+    ? { x: sourcePoint.x, y: sourcePoint.y + sourceSize.height + 88 }
+    : { x: sourcePoint.x + sourceSize.width + 104, y: sourcePoint.y };
   positions[target.id] = freePosition(
     data,
     folder,

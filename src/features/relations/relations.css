@@ -1,0 +1,262 @@
+/* 关系详情：沿用详情栏的浅白底、森林绿强调与小字号层级。 */
+
+.relation-detail {
+  color: var(--fg);
+  font-size: var(--text);
+}
+
+.relation-type {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.relation-type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--small);
+  font-weight: 650;
+  line-height: 22px;
+}
+
+.relation-type-chip svg {
+  flex: none;
+}
+
+.relation-type-chip.revision {
+  border-color: var(--accent-soft);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.relation-type-chip.fork,
+.relation-type-chip.note {
+  border-color: var(--warm-border);
+  background: var(--warm-soft);
+  color: var(--warm);
+}
+
+.relation-type-chip.reference {
+  border-color: var(--border);
+  background: var(--preview);
+  color: var(--fg);
+}
+
+.relation-meaning {
+  margin-top: 7px;
+  font-size: var(--small);
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.relation-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.relation-endpoint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--elev-xs);
+}
+
+.relation-endpoint.missing {
+  border-style: dashed;
+  border-color: var(--warm-border);
+  background: var(--warm-soft);
+}
+
+.relation-endpoint-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.relation-endpoint-role {
+  font-size: var(--small);
+  line-height: 1.4;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.relation-endpoint-name {
+  margin-top: 2px;
+  font-size: var(--meta);
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.relation-endpoint-meta {
+  margin-top: 2px;
+  font-size: var(--small);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.relation-endpoint .chip.missing {
+  margin-top: 6px;
+}
+
+.relation-endpoint-open {
+  flex: none;
+  align-self: center;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: var(--small);
+}
+
+.relation-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: var(--small);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.relation-textarea {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--meta);
+  line-height: 1.55;
+  resize: vertical;
+  transition: border-color var(--motion) var(--ease), box-shadow var(--motion) var(--ease);
+}
+
+.relation-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.relation-textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.relation-counter-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.relation-hint {
+  font-size: var(--small);
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.relation-detail section > .relation-hint {
+  margin-top: 8px;
+}
+
+.relation-detail .d-secondary + .relation-hint {
+  margin-top: 8px;
+}
+
+.relation-counter {
+  flex: none;
+  font-size: var(--small);
+  line-height: 1.55;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.relation-feedback {
+  margin-top: 8px;
+  font-size: var(--small);
+  line-height: 1.5;
+}
+
+.relation-feedback.status {
+  color: var(--accent);
+}
+
+.relation-feedback.alert {
+  color: var(--danger);
+}
+
+.relation-empty-note {
+  color: var(--muted);
+}
+
+.relation-danger {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.relation-unlink {
+  color: var(--danger);
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.relation-detail .action-btn.relation-unlink:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: rgba(139, 56, 43, 0.35);
+  background: rgba(139, 56, 43, 0.06);
+}
+
+.relation-confirm {
+  padding: 10px 11px;
+  border: 1px dashed var(--warm-border);
+  border-radius: 10px;
+  background: var(--warm-soft);
+}
+
+.relation-confirm p {
+  margin: 0 0 8px;
+  font-size: var(--small);
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.relation-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.relation-confirm-actions .action-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--small);
+}
+
+.relation-confirm-danger {
+  color: var(--danger);
+  border-color: rgba(139, 56, 43, 0.35);
+  background: var(--surface);
+}
+
+.relation-detail .action-btn.relation-confirm-danger:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: rgba(139, 56, 43, 0.5);
+  background: rgba(139, 56, 43, 0.08);
+}

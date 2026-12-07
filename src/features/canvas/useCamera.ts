@@ -12,9 +12,27 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { useWorkspace } from "@/store/workspace";
 import type { Camera, Point } from "@/lib/workspace";
-import { clamp, clampZoom } from "./zoom";
+import { clamp, clampZoom, MIN_ZOOM } from "./zoom";
+import {
+  fitView,
+  localRect,
+  revealOffset,
+  type ContentBox,
+  type Rect,
+} from "./cameraLayout";
 
 export const DEFAULT_CAMERA: Camera = { x: 0, y: 0, zoom: 1, fitted: true };
+
+/** 浮在画布上、会遮挡内容的控件；每次计算时现量，收起后自动释放所占区域。 */
+const OVERLAY_SELECTOR = ".project-map-slot, .unplaced-bar";
+/** 适应内容时四周留白与浮层缝；连线可能绕到内容框外，留白给足。 */
+const FIT_PADDING = 48;
+const FIT_GAP = 10;
+/** 可读性下限与 MIN_ZOOM 一致：宁可溢出靠平移，也不把版本链缩到读不清。 */
+const FIT_MIN_ZOOM = MIN_ZOOM;
+/** 定位单张卡片时四周的留白与浮层缝。 */
+const REVEAL_PADDING = 18;
+const REVEAL_GAP = 8;
 
 export interface BoardSize {
   width: number;
@@ -45,8 +63,12 @@ export interface CameraController {
   /** 写入相机（会先按视口与世界尺寸夹紧）。 */
   applyCamera: (next: Camera) => void;
   setBoardSize: (size: BoardSize) => void;
-  /** 适应内容：缩放不高于 100%，但不小于 85%。 */
-  fit: () => void;
+  /**
+   * 适应内容：缩放不高于 100%，但不低于 MIN_ZOOM（0.5）；可传入内容的实际
+   * 包围盒与各卡片的真实形状——给了形状会先尝试整视口取景，仅当节点真的
+   * 压到浮层时才按自由区保守避让（L 形内容不再被包围盒拖累倍率）。
+   */
+  fit: (content?: ContentBox, shapes?: readonly ContentBox[]) => void;
   /** 视口坐标 → 画布坐标。 */
   viewPosition: (x: number, y: number) => Point;
   /** 以某个视口点为锚缩放。 */
@@ -109,22 +131,48 @@ export function useCamera(
     [worldRef],
   );
 
-  const fit = useCallback(() => {
+  /**
+   * 现量视口内的遮挡浮层。只在 fit/定位这些离散动作里调用，
+   * 不进渲染循环、也不写 React 状态。
+   */
+  const measureObstacles = useCallback((): Rect[] => {
     const viewport = viewportRef.current;
-    if (!viewport) return;
-    const width = viewport.clientWidth;
-    const height = viewport.clientHeight;
-    if (!width || !height) return;
-    const size = worldSizeRef.current;
-    // 窄窗口优先让文字可读，剩余内容通过平移查看（原型 fitCanvas）。
-    const preferred = Math.min(
-      1,
-      width / (size.width || width),
-      height / (size.height || height),
-    );
-    const zoom = Math.max(0.85, preferred);
-    applyCamera({ x: 0, y: 0, zoom, fitted: true });
-  }, [applyCamera, viewportRef]);
+    if (!viewport) return [];
+    const bounds = viewport.getBoundingClientRect();
+    const obstacles: Rect[] = [];
+    viewport.querySelectorAll<HTMLElement>(OVERLAY_SELECTOR).forEach((element) => {
+      const measured = localRect(bounds, element.getBoundingClientRect());
+      if (measured) obstacles.push(measured);
+    });
+    return obstacles;
+  }, [viewportRef]);
+
+  const fit = useCallback(
+    (content?: ContentBox, shapes?: readonly ContentBox[]) => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      const width = viewport.clientWidth;
+      const height = viewport.clientHeight;
+      if (!width || !height) return;
+      const size = worldSizeRef.current;
+      // 内容包围盒可能不从原点开始（画布上方留白不参与取景）；没传时退回整块 world。
+      const box = content ?? { x: 0, y: 0, width: size.width, height: size.height };
+      // 按实际浮层边界取可用区；形状感知候选在 fitView 内部先行验证。
+      const next = fitView(
+        { width, height },
+        box,
+        measureObstacles(),
+        {
+          padding: FIT_PADDING,
+          gap: FIT_GAP,
+          minZoom: FIT_MIN_ZOOM,
+          ...(shapes && shapes.length ? { shapes } : {}),
+        },
+      );
+      applyCamera({ x: next.x, y: next.y, zoom: next.zoom, fitted: true });
+    },
+    [applyCamera, measureObstacles, viewportRef],
+  );
 
   const viewPosition = useCallback((x: number, y: number): Point => {
     const view = cameraRef.current;
@@ -160,52 +208,50 @@ export function useCamera(
     (element: HTMLElement) => {
       const viewport = viewportRef.current;
       if (!viewport) return;
-      const padding = 18;
       const view = cameraRef.current;
       const { zoom } = view;
-      const left = view.x + element.offsetLeft * zoom;
-      const top = view.y + element.offsetTop * zoom;
-      const rightPadding = Math.max(
-        padding,
-        viewport.clientWidth - padding - element.offsetWidth * zoom,
+      const box = {
+        x: view.x + element.offsetLeft * zoom,
+        y: view.y + element.offsetTop * zoom,
+        width: element.offsetWidth * zoom,
+        height: element.offsetHeight * zoom,
+      };
+      const { dx, dy } = revealOffset(
+        box,
+        { width: viewport.clientWidth, height: viewport.clientHeight },
+        measureObstacles(),
+        { padding: REVEAL_PADDING, gap: REVEAL_GAP },
       );
-      const bottomPadding = Math.max(
-        padding,
-        viewport.clientHeight - padding - element.offsetHeight * zoom,
-      );
-      const x = view.x + clamp(left, padding, rightPadding) - left;
-      const y = view.y + clamp(top, padding, bottomPadding) - top;
-      if (x !== view.x || y !== view.y) {
-        applyCamera({ x, y, zoom, fitted: false });
+      if (dx || dy) {
+        applyCamera({ x: view.x + dx, y: view.y + dy, zoom, fitted: false });
       }
     },
-    [applyCamera, viewportRef],
+    [applyCamera, measureObstacles, viewportRef],
   );
 
   const revealBox = useCallback(
     (box: { x: number; y: number; width: number; height: number }) => {
       const viewport = viewportRef.current;
       if (!viewport) return;
-      const padding = 18;
       const view = cameraRef.current;
       const { zoom } = view;
-      const left = view.x + box.x * zoom;
-      const top = view.y + box.y * zoom;
-      const rightPadding = Math.max(
-        padding,
-        viewport.clientWidth - padding - box.width * zoom,
+      const screenBox = {
+        x: view.x + box.x * zoom,
+        y: view.y + box.y * zoom,
+        width: box.width * zoom,
+        height: box.height * zoom,
+      };
+      const { dx, dy } = revealOffset(
+        screenBox,
+        { width: viewport.clientWidth, height: viewport.clientHeight },
+        measureObstacles(),
+        { padding: REVEAL_PADDING, gap: REVEAL_GAP },
       );
-      const bottomPadding = Math.max(
-        padding,
-        viewport.clientHeight - padding - box.height * zoom,
-      );
-      const x = view.x + clamp(left, padding, rightPadding) - left;
-      const y = view.y + clamp(top, padding, bottomPadding) - top;
-      if (x !== view.x || y !== view.y) {
-        applyCamera({ x, y, zoom, fitted: false });
+      if (dx || dy) {
+        applyCamera({ x: view.x + dx, y: view.y + dy, zoom, fitted: false });
       }
     },
-    [applyCamera, viewportRef],
+    [applyCamera, measureObstacles, viewportRef],
   );
 
   // store 中的相机变了（切层、撤销、缩放按钮）→ 同步 ref 与 world 变换。

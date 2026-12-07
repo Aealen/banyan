@@ -1,0 +1,92 @@
+/* 快捷键说明弹窗：紧凑分组列表，复用全局 .dialog 面板与既有 overlay token。 */
+
+.dialog.dialog-panel.shortcut-help[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.shortcut-help-body {
+  display: grid;
+  gap: 14px;
+  overscroll-behavior: contain;
+}
+
+.shortcut-help-body:focus-visible {
+  outline-offset: -2px;
+}
+
+.shortcut-group h3 {
+  margin: 0 0 6px;
+  font-size: var(--small);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.shortcut-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+}
+
+.shortcut-row:hover {
+  background: var(--preview);
+}
+
+.shortcut-label {
+  min-width: 0;
+  color: var(--fg);
+}
+
+.shortcut-keys {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  max-width: 62%;
+  gap: 4px;
+}
+
+.shortcut-keys kbd {
+  font-family: inherit;
+  font-size: var(--small);
+  color: var(--muted);
+  background: var(--preview);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.shortcut-key-sep {
+  font-style: normal;
+  font-size: var(--small);
+  color: var(--muted);
+}
+
+.shortcut-help-foot {
+  flex: none;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 4px;
+}
+
+.dialog.shortcut-help .shortcut-help-foot p {
+  margin: 0;
+  font-size: var(--small);
+  color: var(--muted);
+  line-height: 1.55;
+}

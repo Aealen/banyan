@@ -6,6 +6,7 @@
  * 便于 zustand 做快照与撤销。
  */
 import type { FileEntry, FileType, Point, WorkspaceData } from "./workspace";
+import { arrangeBoard } from "./boardLayout";
 
 export interface FolderMeta {
   name: string;
@@ -111,22 +112,23 @@ export const originals: FileEntry[] = [
   { id: "f14", dir: "submissions", name: "报批材料清单.xlsx", type: "xlsx", size: "158 KB", modified: "2026-11-27 14:00" },
 ];
 
-/** 子文件夹卡片的排布：每行 4 个，横向 222、纵向 118。 */
+/** 子文件夹卡片的排布：每行 4 个，横向 190+80、纵向 112+80。 */
 export function folderPoint(index: number): Point {
-  return { x: 26 + 222 * (index % 4), y: 26 + 118 * Math.floor(index / 4) };
+  return { x: 26 + 270 * (index % 4), y: 26 + 192 * Math.floor(index / 4) };
 }
 
 export function createSampleData(organized: boolean): WorkspaceData {
+  // 先按宽松网格粗铺（256+80 / 76+64），最后统一交给 arrangeBoard 整理。
   const boards: Record<string, Record<string, Point>> = {};
   for (const dir of Object.keys(folders)) {
-    const firstRowY = 26 + 118 * Math.ceil(childrenOf(dir).length / 4);
+    const firstRowY = 26 + 192 * Math.ceil(childrenOf(dir).length / 4);
     const entries: Record<string, Point> = {};
     originals
       .filter((file) => file.dir === dir)
       .forEach((file, index) => {
         entries[file.id] = {
-          x: 26 + 253 * (index % 3),
-          y: firstRowY + 89 * Math.floor(index / 3),
+          x: 26 + 336 * (index % 3),
+          y: firstRowY + 140 * Math.floor(index / 3),
         };
       });
     boards[dir] = entries;
@@ -188,6 +190,14 @@ export function createSampleData(organized: boolean): WorkspaceData {
       { from: "f1", to: "f4" },
       { from: "f8", to: "f5" },
     ];
+  }
+
+  // 返回前逐层整理：示例画布直接按关系布局生成，保证初始可读；
+  // 已有真实工作区（含浏览器缓存）走持久化恢复，不受这里影响。
+  for (const dir of Object.keys(folders)) {
+    const layout = arrangeBoard(data, dir, childrenOf(dir));
+    data.boards[dir] = layout.board;
+    data.folderBoards[dir] = layout.folders;
   }
 
   return data;

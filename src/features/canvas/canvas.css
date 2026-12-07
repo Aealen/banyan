@@ -24,6 +24,77 @@
   pointer-events: none;
 }
 
+/* ==========================================================================
+ * 关系连线：视觉路径不接收指针，只有透明宽命中路径可点；
+ * 命中宽度用 non-scaling-stroke 固定在屏幕像素，缩放画布不改变可点范围。
+ * ========================================================================== */
+.edge-group {
+  outline: none;
+}
+
+.ep-hit {
+  fill: none;
+  stroke: transparent;
+  /* 14px 触区；vector-effect 让命中宽度不随 world 的 scale 变化。 */
+  stroke-width: 14px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.ep,
+.ep-halo {
+  pointer-events: none;
+}
+
+/* 淡宽光晕：hover / 键盘焦点 / 已选关系时出现，不做持续动画。 */
+.ep-halo {
+  fill: none;
+  stroke: var(--accent);
+  stroke-opacity: 0.16;
+  stroke-width: 10;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity var(--motion) var(--ease);
+}
+
+/* 分叉保持暖色，hover 光晕也不与修订/参考混淆。 */
+.ep-halo.fork {
+  stroke: var(--warm);
+}
+
+.edge-group:hover .ep-halo,
+.edge-group:focus-visible .ep-halo,
+.edge-group.selected .ep-halo {
+  opacity: 1;
+}
+
+/* 便签关联沿用参考资料的虚线外观，类型仍由 data-relation-kind 区分。 */
+.ep.note {
+  stroke: var(--edge-ref);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 6;
+}
+
+/* 选中关系：深绿细线 + 光晕；分叉保持暖色，避免与修订/参考混淆。 */
+.edge-group.selected .ep,
+.edge-group:focus-visible .ep {
+  stroke: var(--accent-strong);
+  stroke-opacity: 1;
+}
+
+.edge-group.selected .ep.fork,
+.edge-group:focus-visible .ep.fork {
+  stroke: var(--warm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ep-halo {
+    transition: none;
+  }
+}
+
 .folder-tiles,
 .nodes {
   position: absolute;
@@ -34,6 +105,13 @@
 /* 视口交互态 */
 .viewport {
   cursor: grab;
+  /* 浅暖灰底 + 微绿细点阵；底色仍取统一 canvas token，避免出现第二套背景色。 */
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--fg) 6%, transparent) 0.8px,
+    transparent 1.1px
+  );
+  background-size: 18px 18px;
 }
 
 .viewport.panning {
@@ -150,25 +228,23 @@ html[data-nav="out"]::view-transition-new(board) {
 }
 
 /* ==========================================================================
- * 未放入文件提示条：浮在画布底部居中。
- * 左右为项目地图与右下缩放胶囊留出空间；沿用现有表面/边框/阴影 token，
- * 与项目地图一致的毛玻璃质感。窄屏只留短文案与「全部放入」。
+ * 未放入文件提示条：浮在画布左下角，右侧给项目地图让位。
+ * 地图收起或不存在时用 :has 释放预留宽度；窄屏移到画布顶部，避免与地图叠。
  * ========================================================================== */
 .unplaced-bar {
   position: absolute;
-  left: 50%;
+  left: var(--space);
   bottom: 14px;
-  transform: translateX(-50%);
   z-index: 3;
   display: flex;
   align-items: center;
   gap: 10px;
-  /* 项目地图（约 212px）与右侧缩放区各让出一列。 */
-  max-width: calc(100% - 2 * (var(--space) + 212px + 12px));
+  /* 展开地图 216 + 右间距 24 + 缝 12 = 252px；地图收起时覆盖为整行。 */
+  max-width: calc(100% - var(--space) - 252px);
   padding: 8px 10px 8px 14px;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(12px) saturate(1.4);
   -webkit-backdrop-filter: blur(12px) saturate(1.4);
   box-shadow: var(--elev-sm);
@@ -176,6 +252,15 @@ html[data-nav="out"]::view-transition-new(board) {
   font-size: var(--small);
   line-height: 1.4;
   pointer-events: auto;
+}
+
+/* 没有地图时整行可用；地图收成 40px 图标时只让出图标触区，不保留整块空带。 */
+.viewport:not(:has(.project-map-slot)) .unplaced-bar {
+  max-width: calc(100% - var(--space) * 2);
+}
+
+.viewport:has(.project-map-toggle) .unplaced-bar {
+  max-width: calc(100% - var(--space) - 100px);
 }
 
 .unplaced-text {
@@ -236,39 +321,106 @@ body.is-linking {
   -webkit-user-select: none;
 }
 
-/* 文件卡右边缘中部的连接点：悬浮或选中时出现，平时不拦截指针。 */
+/* 版本卡内部用 overflow:hidden 裁切文字，但连接点挂在卡片右缘外侧，必须放开裁切；
+ * 卡内文字各自有 line-clamp / ellipsis，不依赖外层裁切。 */
+.node.nv {
+  overflow: visible;
+}
+
+/* 文件卡右边缘的关联起点：32x32 固定触区完全收在卡内；
+ * 「关联」是绝对定位 tooltip，pointer-events 始终为 none，不扩大父级 hitbox。 */
 .link-handle {
   position: absolute;
-  right: -5px;
+  right: 6px;
   top: 50%;
   z-index: 3;
-  width: 10px;
-  height: 10px;
-  margin-top: -5px;
-  border-radius: 50%;
-  border: 1.5px solid var(--surface);
-  background: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), var(--elev-sm);
-  opacity: 0;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  line-height: 1;
+  opacity: 0.68;
   pointer-events: none;
   cursor: crosshair;
-  transition: opacity var(--motion) var(--ease), transform var(--motion) var(--ease);
+  transition: opacity 150ms var(--ease), background 150ms var(--ease),
+    border-color 150ms var(--ease), box-shadow 150ms var(--ease),
+    color 150ms var(--ease);
+}
+
+.link-handle-icon {
+  display: block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.link-handle-label {
+  position: absolute;
+  right: calc(100% + 6px);
+  top: 50%;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: var(--elev-xs);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease);
 }
 
 .node:hover .link-handle,
-.node.sel .link-handle {
+.node.sel .link-handle,
+.node:focus-within .link-handle {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: var(--elev-sm);
+  color: var(--accent);
   opacity: 1;
   pointer-events: auto;
 }
 
-.link-handle:hover {
-  transform: scale(1.2);
+.node:hover .link-handle-label,
+.node.sel .link-handle-label,
+.node:focus-within .link-handle-label {
+  opacity: 1;
 }
 
-/* 拖线时指针悬停的另一张文件卡 */
+.link-handle:hover {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring), var(--elev-sm);
+}
+
+/* 拖线期间所有起点让位给来源卡与落点状态，避免视觉噪声。 */
+.viewport.linking .link-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 拖线时指针悬停的合法落点：描边 + 浅背景，文件与便签共用。 */
 .node[data-link-target] {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 73, 0.16), var(--elev-card-hover);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px rgba(37, 99, 73, 0.16), var(--elev-card);
+}
+
+/* 拖线来源卡：保留进行中状态，避免只看到一条无主的虚线。 */
+.node[data-linking-source] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--elev-card);
 }
 
 /* 拖线预览层：与 world 同坐标系，盖在卡片之上、不接收指针。 */
@@ -293,6 +445,36 @@ body.is-linking {
 /* 拖线中：光标提示正在拉线，不再显示 grab。 */
 .viewport.linking {
   cursor: crosshair;
+}
+
+/* 拖线短提示：不接收指针，落在卡片边界外也不改变落点命中。 */
+.link-hint {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: var(--elev-sm);
+  color: var(--fg);
+  font-size: var(--small);
+  line-height: 1.4;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.link-hint kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font: 600 10px var(--mono);
 }
 
 /* 松手后的关系菜单：视口内绝对定位，浮在小地图之上。 */
@@ -354,4 +536,107 @@ body.is-linking {
   color: var(--muted);
   font-size: var(--small);
   line-height: 1.45;
+}
+
+/* ==========================================================================
+ * 底部状态栏：状态文案只占可收缩的一行，右侧缩放与 fit 按钮保持固定触区。
+ * ========================================================================== */
+.board-foot {
+  min-width: 0;
+}
+
+.board-status {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zoom-tools {
+  gap: 2px;
+  padding: 2px;
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--elev-sm);
+}
+
+.zoom-tools .icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--muted);
+  transition: background var(--motion) var(--ease), color var(--motion) var(--ease),
+    transform 140ms var(--ease);
+}
+
+.zoom-tools .icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.zoom-tools .icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.zoom-tools .icon-btn .ic {
+  width: 15px;
+  height: 15px;
+}
+
+.zoom-tools .fit-btn {
+  color: var(--accent);
+}
+
+.zoom-tools .fit-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.zoom-level {
+  min-height: 32px;
+  min-width: 54px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-tools button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.zoom-divider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+/* 窄屏状态文案仍只占一行，给缩放按钮留足触区。 */
+@media (max-width: 900px) {
+  .board-foot {
+    gap: 6px;
+  }
+
+  .zoom-tools .icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .zoom-level {
+    min-height: 30px;
+    min-width: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unplaced-bar,
+  .link-handle,
+  .link-handle-label,
+  .link-hint,
+  .zoom-tools .icon-btn,
+  .zoom-level {
+    transition: none;
+  }
 }

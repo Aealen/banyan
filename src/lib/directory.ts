@@ -10,6 +10,7 @@
  *   files 每次启动重新扫描。
  */
 import type { FolderMeta } from "./sample";
+import { MAX_RELATION_DESCRIPTION } from "./relations";
 import type {
   Camera,
   FileEntry,
@@ -460,10 +461,12 @@ function asNotes(value: unknown): Record<string, Note> {
   const result: Record<string, Note> = {};
   for (const [id, raw] of Object.entries(asRecord<unknown>(value))) {
     if (!isRecord(raw) || typeof raw.text !== "string") continue;
+    const relationDescription = asRelationDescription(raw.relationDescription);
     result[id] = {
       text: raw.text,
       target: typeof raw.target === "string" ? raw.target : null,
       dir: typeof raw.dir === "string" ? raw.dir : "root",
+      ...(relationDescription === undefined ? {} : { relationDescription }),
     };
   }
   return result;
@@ -482,13 +485,29 @@ function asStringList(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string");
 }
 
+/** 关系说明：只接受非空 string，超长内容截到上限；旧数据缺失时保持 undefined。 */
+function asRelationDescription(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, MAX_RELATION_DESCRIPTION);
+}
+
 function asReferences(value: unknown): Reference[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((raw) =>
-    isRecord(raw) && typeof raw.from === "string" && typeof raw.to === "string"
-      ? [{ from: raw.from, to: raw.to }]
-      : [],
-  );
+  return value.flatMap((raw) => {
+    if (!isRecord(raw) || typeof raw.from !== "string" || typeof raw.to !== "string") {
+      return [];
+    }
+    const description = asRelationDescription(raw.description);
+    return [
+      {
+        from: raw.from,
+        to: raw.to,
+        ...(description === undefined ? {} : { description }),
+      },
+    ];
+  });
 }
 
 /** 解析库里的 state_json；结构不可用时返回 null（保留示例工作区）。 */

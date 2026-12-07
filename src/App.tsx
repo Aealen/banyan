@@ -1,21 +1,26 @@
 /**
  * 版衍 · 应用壳
  *
- * 布局照 `原型/版衍-工作台.html`：
- * 顶栏（品牌／项目名／详情开关） / 左侧目录树 / 中栏（面包屑 + 工具条 +
- * 画布占位或文件列表） / 右侧详情 / 窄屏抽屉遮罩。
+ * 顶栏（品牌／项目名／搜索／详情开关） / 左侧目录树 / 中栏（目录头 +
+ * 画布或文件列表） / 右侧详情 / 窄屏抽屉遮罩。
+ * 画布工具行由 CenterHead 统一承载，不再单独占一条分割横线。
  */
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CenterHead } from "@/components/CenterHead";
 import { DetailPanel } from "@/components/DetailPanel";
 import { FileList } from "@/components/FileList";
 import { Sidebar } from "@/components/Sidebar";
 import { TitleBar } from "@/components/TitleBar";
-import { Toolbar } from "@/components/Toolbar";
 import { CanvasView } from "@/features/canvas/CanvasView";
 import { NewEntryDialogHost } from "@/features/canvas/NewEntryDialog";
 import { PlaceFileDialogHost } from "@/features/canvas/PlaceFileDialogHost";
 import { NoteDialogHost } from "@/features/notes";
+import { ShortcutHelp } from "@/features/shortcuts/ShortcutHelp";
+import type { CanvasShortcutController } from "@/features/shortcuts/shortcuts";
+import {
+  keyboardTargetBlocked,
+  useWorkspaceShortcuts,
+} from "@/features/shortcuts/useWorkspaceShortcuts";
 import { PreviewDialogHost } from "@/features/preview/PreviewDialog";
 import { SearchDialog } from "@/features/search/SearchDialog";
 import { VersionDialogHost } from "@/features/versions";
@@ -23,6 +28,15 @@ import { isTauriRuntime } from "@/lib/directory";
 import { markWatchUnavailable, startFsWatch, stopFsWatch } from "@/store/fsWatch";
 import { startWorkspacePersistence } from "@/store/persistence";
 import { useWorkspace } from "@/store/workspace";
+
+function ListStatus() {
+  const status = useWorkspace((state) => state.status);
+  return (
+    <footer className="board-foot">
+      <p className="board-status" role="status" title={status}>{status}</p>
+    </footer>
+  );
+}
 
 export default function App() {
   const view = useWorkspace((state) => state.view);
@@ -33,6 +47,13 @@ export default function App() {
   const dismissNotice = useWorkspace((state) => state.dismissNotice);
   const projectId = useWorkspace((state) => state.projectId);
   const rootPath = useWorkspace((state) => state.rootPath);
+
+  // 快捷键帮助（F1 / 顶栏入口）：原生 <dialog>，打开时快捷键全部让路。
+  const [helpOpen, setHelpOpen] = useState(false);
+  const openHelp = useCallback(() => setHelpOpen(true), []);
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const canvasRef = useRef<CanvasShortcutController>(null);
+  useWorkspaceShortcuts({ canvasRef, helpOpen, openHelp });
 
   // 先把持久化订阅挂上，再尝试恢复上次目录；两者都只执行一次。
   useEffect(() => {
@@ -55,35 +76,23 @@ export default function App() {
     return () => stopFsWatch();
   }, [projectId, rootPath]);
 
+  // Esc 收起侧栏/详情面板。弹窗、预览、搜索、帮助打开时交给它们自己
+  // 处理；输入控件与 IME 里保持输入语义。CanvasView 的拖线取消与关系
+  // 选中 Esc 在更内层注册并 stopPropagation，天然优先于这里。
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (event.defaultPrevented) return;
+      // IME 组合输入中：Esc 属于输入法本身。
+      if (event.isComposing || event.keyCode === 229) return;
       const state = useWorkspace.getState();
-      // 弹窗打开时 Esc 只关弹窗，不连详情/侧栏一起收。
-      if (
-        event.key === "Escape" &&
-        !state.dialog &&
-        !state.preview &&
-        !state.searchOpen
-      ) {
-        closePanels();
-        return;
-      }
-
-      // Ctrl/Cmd+K 打开跨目录搜索；模态弹窗/预览之上不再叠一层。
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLocaleLowerCase() === "k"
-      ) {
-        if (state.dialog || state.preview) return;
-        event.preventDefault();
-        state.openSearch();
-      }
+      if (state.dialog || state.preview || state.searchOpen || helpOpen) return;
+      if (keyboardTargetBlocked(event)) return;
+      closePanels();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closePanels]);
+  }, [closePanels, helpOpen]);
 
   return (
     <div
@@ -92,7 +101,7 @@ export default function App() {
       data-detail={detailOpen ? "open" : "closed"}
       data-sidebar={sidebarOpen ? "open" : "closed"}
     >
-      <TitleBar />
+      <TitleBar onOpenShortcuts={openHelp} shortcutsOpen={helpOpen} />
 
       <div className="app-body">
         <Sidebar />
@@ -114,11 +123,13 @@ export default function App() {
           )}
           {view === "graph" ? (
             <section className="canvas" aria-label="文件夹画布">
-              <Toolbar />
-              <CanvasView />
+              <CanvasView ref={canvasRef} />
             </section>
           ) : (
-            <FileList />
+            <>
+              <FileList />
+              <ListStatus />
+            </>
           )}
         </main>
 
@@ -128,7 +139,7 @@ export default function App() {
       <button
         type="button"
         className="scrim"
-        aria-label="关闭侧栏"
+        aria-label="关闭面板"
         tabIndex={-1}
         onClick={closePanels}
       />
@@ -139,6 +150,7 @@ export default function App() {
       <PlaceFileDialogHost />
       <PreviewDialogHost />
       <SearchDialog />
+      {helpOpen && <ShortcutHelp onClose={closeHelp} />}
     </div>
   );
 }

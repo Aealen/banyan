@@ -10,7 +10,9 @@
  * - 文本 / 代码 / Markdown → 前 128 KB 等宽
  * - docx → mammoth 只读 HTML；xlsx → SheetJS 表格（顶部固定标注近似预览）
  */
+import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import "@/features/overlays.css";
 import { FileIcon } from "@/components/icons";
 import { isTauriRuntime } from "@/lib/directory";
 import { placeholderFile } from "@/lib/fsEvents";
@@ -71,7 +73,7 @@ function PreviewDialog({ targetId }: { targetId: string }) {
             aria-label="关闭预览"
             onClick={closePreview}
           >
-            ×
+            <X />
           </button>
         </div>
         <div className="pv-body">
@@ -133,6 +135,7 @@ function PreviewDialog({ targetId }: { targetId: string }) {
       ref={dialogRef}
       className="dialog preview-dialog"
       aria-labelledby="previewTitle"
+      aria-describedby="previewMeta"
       onClose={closePreview}
     >
       <header className="pv-head">
@@ -141,7 +144,7 @@ function PreviewDialog({ targetId }: { targetId: string }) {
         </span>
         <div className="pv-headings">
           <h2 id="previewTitle">{file.name}</h2>
-          <p className="pv-meta">
+          <p id="previewMeta" className="pv-meta">
             {ext ? ext.toUpperCase() : "文件"}
             {file.size ? ` · ${file.size}` : ""}
             {file.modified && file.modified !== "—" ? ` · ${file.modified}` : ""}
@@ -154,7 +157,7 @@ function PreviewDialog({ targetId }: { targetId: string }) {
           title="关闭预览（Esc）"
           onClick={closePreview}
         >
-          ×
+          <X />
         </button>
       </header>
 

@@ -8,6 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import "@/features/overlays.css";
 import { FileIcon, SearchIcon } from "@/components/icons";
 import { useWorkspace } from "@/store/workspace";
 import { searchWorkspace } from "./model";
@@ -140,27 +141,29 @@ export function SearchDialog() {
       }}
     >
       <div className="search-head">
-        <SearchIcon className="search-head-icon" />
-        <input
-          ref={inputRef}
-          className="search-input"
-          type="text"
-          value={query}
-          placeholder="搜索文件名或路径…"
-          role="combobox"
-          aria-label="搜索文件名或路径"
-          aria-autocomplete="list"
-          aria-expanded={hits.length > 0}
-          aria-controls="search-results"
-          aria-activedescendant={hits.length ? optionId(active) : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setActive(0);
-          }}
-          onKeyDown={onInputKeyDown}
-        />
+        <div className="search-field">
+          <SearchIcon className="search-head-icon" />
+          <input
+            ref={inputRef}
+            className="search-input"
+            type="text"
+            value={query}
+            placeholder="搜索文件名或路径…"
+            role="combobox"
+            aria-label="搜索文件名或路径"
+            aria-autocomplete="list"
+            aria-expanded={hits.length > 0}
+            aria-controls="search-results"
+            aria-activedescendant={hits.length ? optionId(active) : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(0);
+            }}
+            onKeyDown={onInputKeyDown}
+          />
+        </div>
         <kbd className="search-esc">Esc</kbd>
       </div>
 
